@@ -9,7 +9,7 @@ groupadd -o -g "$PGID" dockergroup 2>/dev/null || true
 id -u dockeruser >/dev/null 2>&1 || useradd -o -u "$PUID" -g "$PGID" -m -s /bin/bash dockeruser
 
 mkdir -p /data/recordings /data/config /data/db
-chown -R "${PUID}:${PGID}" /data/recordings /data/config /data/db
+chown -R "${PUID}:${PGID}" /data/config /data/db
 
 declare -p | grep -Ev 'BASHOPTS|BASH_VERSINFO|EUID|PPID|SHELLOPTS|UID' > /container.env
 
