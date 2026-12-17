@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-PUID="${PUID:-1000}"
+PUID="${PUID:-1001}"
 PGID="${PGID:-100}"
 CRON_SCHED="${CRON_SCHEDULE:-59 16 * * 5}"
 
@@ -11,12 +11,17 @@ id -u dockeruser >/dev/null 2>&1 || useradd -o -u "$PUID" -g "$PGID" -m -s /bin/
 mkdir -p /data/recordings /data/config /data/db
 chown -R "${PUID}:${PGID}" /data/config /data/db
 
-declare -p | grep -Ev 'BASHOPTS|BASH_VERSINFO|EUID|PPID|SHELLOPTS|UID' > /container.env
+cat <<EOF > /container.env
+STREAM_URL='${STREAM_URL:-}'
+SHOW_PREFIX='${SHOW_PREFIX:-CtD}'
+DURATION_MINUTES='${DURATION_MINUTES:-64}'
+TZ='${TZ:-America/New_York}'
+EOF
+chmod 0644 /container.env
 
 cat <<EOF > /etc/cron.d/lanrip
 SHELL=/bin/bash
-BASH_ENV=/container.env
-${CRON_SCHED} dockeruser /app/src/rip.sh >> /proc/1/fd/1 2>&1
+${CRON_SCHED} dockeruser /usr/local/bin/ripnow >> /proc/1/fd/1 2>&1
 EOF
 
 chmod 0644 /etc/cron.d/lanrip

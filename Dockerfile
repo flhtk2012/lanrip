@@ -1,16 +1,15 @@
-FROM debian:bookworm-slim
+FROM debian:bullseye-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash \
-    libtinfo6 \
-    ncurses-base \
     streamripper \
     cron \
     procps \
     ca-certificates \
     tzdata \
+    && ldconfig \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -18,7 +17,7 @@ COPY src/ /app/src/
 COPY entrypoint.sh /entrypoint.sh
 
 RUN chmod +x /entrypoint.sh /app/src/rip.sh && \
-    printf '#!/bin/sh\n. /container.env\nexec /app/src/rip.sh "$@"\n' > /usr/local/bin/ripnow && \
+    printf '#!/bin/bash\nset -a\nsource /container.env\nset +a\nexec /app/src/rip.sh "$@"\n' > /usr/local/bin/ripnow && \
     chmod +x /usr/local/bin/ripnow
 
 VOLUME ["/data/recordings", "/data/config", "/data/db"]
