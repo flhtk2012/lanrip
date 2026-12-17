@@ -1,0 +1,35 @@
+name: Build and Publish LANrip Image
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Read VERSION
+        id: ver
+        run: echo "v=$(tr -d '\r\n' < VERSION)" >> $GITHUB_OUTPUT
+      - uses: docker/build-push-action@v5
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/lanrip:latest
+            ghcr.io/${{ github.repository_owner }}/lanrip:stable
+            ghcr.io/${{ github.repository_owner }}/lanrip:${{ steps.ver.outputs.v }}

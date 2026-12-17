@@ -1,0 +1,23 @@
+services:
+  lanrip:
+    image: ghcr.io/flhtk2012/lanrip:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_NAME:-lanrip}
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-100}
+      - TZ=${TZ:-America/New_York}
+      - STREAM_URL=${STREAM_URL}
+      - SHOW_PREFIX=${SHOW_PREFIX:-CtD}
+      - DURATION_MINUTES=${DURATION_MINUTES:-64}
+      - CRON_SCHEDULE=${CRON_SCHEDULE:-59 16 * * 5}
+    volumes:
+      - ${RECORDINGS_PATH}:/data/recordings
+      - ${APP_FOLDER}/config:/data/config
+      - ${APP_FOLDER}/db:/data/db
+    stop_grace_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
