@@ -7,11 +7,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     gosu \
+    libtinfo6 \
     python3 \
     python3-apscheduler \
     python3-flask \
     streamripper \
     tzdata \
+    && ldconfig \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
