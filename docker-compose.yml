@@ -2,14 +2,12 @@ services:
   lanrip:
     image: ghcr.io/flhtk2012/lanrip:${IMAGE_TAG:-latest}
     container_name: ${CONTAINER_NAME:-lanrip}
+    ports:
+      - "${WEB_PORT:-8088}:8088"
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-100}
       - TZ=${TZ:-America/New_York}
-      - STREAM_URL=${STREAM_URL}
-      - SHOW_PREFIX=${SHOW_PREFIX:-CtD}
-      - DURATION_MINUTES=${DURATION_MINUTES:-64}
-      - CRON_SCHEDULE=${CRON_SCHEDULE:-59 16 * * 5}
     volumes:
       - ${RECORDINGS_PATH}:/data/recordings
       - ${APP_FOLDER}/config:/data/config
