@@ -1,0 +1,122 @@
+import os
+import re
+import subprocess
+import threading
+from datetime import datetime
+from db import get_conn
+
+RECORDINGS_ROOT = "/data/recordings"
+
+active_jobs = {}
+active_lock = threading.Lock()
+
+
+def safe_name(text):
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", text.strip())
+    return cleaned.strip("_") or "LANrip"
+
+
+def build_output_path(schedule_type, pattern, subfolder):
+    sub = safe_name(subfolder) if subfolder and subfolder.strip() else ""
+    out_dir = os.path.join(RECORDINGS_ROOT, sub) if sub else RECORDINGS_ROOT
+    os.makedirs(out_dir, exist_ok=True)
+
+    now = datetime.now()
+    stamp = now.strftime("%Y_%m_%d_%a%H%M") + ("am" if now.hour < 12 else "pm")
+    base = safe_name(pattern)
+
+    if schedule_type == "once" and "{stamp}" not in pattern:
+        filename = base
+    else:
+        clean_base = base.replace("_stamp_", "").replace("stamp", "").strip("_") or "CtD"
+        filename = f"{clean_base}_{stamp}"
+
+    return out_dir, filename
+
+
+def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=64, subfolder="", schedule_id=None):
+    with get_conn() as conn:
+        stream = conn.execute("SELECT * FROM streams WHERE id = ?", (stream_id,)).fetchone()
+        if not stream:
+            return None
+
+    out_dir, filename = build_output_path(schedule_type, pattern, subfolder)
+    duration_sec = max(1, int(duration_minutes)) * 60
+    started_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    mp3_path = os.path.join(out_dir, f"{filename}.mp3")
+
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO history (stream_name, output_file, started_at, status) VALUES (?, ?, ?, ?)",
+            (stream["name"], mp3_path, started_at, "Running"),
+        )
+        history_id = cur.lastrowid
+
+    cmd = [
+        "streamripper",
+        stream["url"],
+        "-d", out_dir,
+        "-l", str(duration_sec),
+        "-a", filename,
+        "-o", "always",
+    ]
+
+    def _worker():
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        with active_lock:
+            active_jobs[history_id] = {
+                "history_id": history_id,
+                "stream_name": stream["name"],
+                "mp3_path": mp3_path,
+                "started_at": started_at,
+                "duration_minutes": duration_minutes,
+                "proc": proc,
+            }
+
+        proc.wait()
+        finished_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        size = os.path.getsize(mp3_path) if os.path.exists(mp3_path) else 0
+
+        with active_lock:
+            was_stopped = active_jobs.get(history_id, {}).get("stopped", False)
+            active_jobs.pop(history_id, None)
+
+        status = "Stopped" if was_stopped else ("Completed" if proc.returncode == 0 else f"Error ({proc.returncode})")
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE history SET finished_at = ?, status = ?, file_size_bytes = ? WHERE id = ?",
+                (finished_at, status, size, history_id),
+            )
+            if schedule_id and schedule_type == "once":
+                conn.execute("UPDATE schedules SET enabled = 0 WHERE id = ?", (schedule_id,))
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    return history_id
+
+
+def stop_rip(history_id):
+    with active_lock:
+        job = active_jobs.get(history_id)
+        if not job:
+            return False
+        job["stopped"] = True
+        job["proc"].terminate()
+        return True
+
+
+def list_active():
+    items = []
+    with active_lock:
+        for hid, job in active_jobs.items():
+            mp3 = job["mp3_path"]
+            size_mb = round(os.path.getsize(mp3) / (1024 * 1024), 2) if os.path.exists(mp3) else 0.0
+            items.append({
+                "history_id": hid,
+                "stream_name": job["stream_name"],
+                "filename": os.path.basename(mp3),
+                "started_at": job["started_at"],
+                "duration_minutes": job["duration_minutes"],
+                "size_mb": size_mb,
+            })
+    return items

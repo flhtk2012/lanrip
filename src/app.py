@@ -1,0 +1,176 @@
+import os
+from datetime import datetime
+from flask import Flask, render_template, request, redirect, url_for, jsonify
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.date import DateTrigger
+from db import init_db, get_conn
+from recorder import start_rip, stop_rip, list_active
+
+app = Flask(__name__)
+scheduler = BackgroundScheduler()
+
+
+def get_version():
+    try:
+        with open("/app/VERSION", "r", encoding="utf-8") as f:
+            return f.read().strip() or "1.1.0"
+    except OSError:
+        return "1.1.0"
+
+
+def sync_scheduler():
+    scheduler.remove_all_jobs()
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT s.*, st.name AS stream_name
+            FROM schedules s
+            JOIN streams st ON s.stream_id = st.id
+            WHERE s.enabled = 1
+            """
+        ).fetchall()
+
+    now = datetime.now()
+    for r in rows:
+        job_id = f"sched_{r['id']}"
+        hour, minute = [int(x) for x in r["run_time"].split(":")]
+        kwargs = {
+            "stream_id": r["stream_id"],
+            "schedule_type": r["schedule_type"],
+            "pattern": r["filename_pattern"],
+            "duration_minutes": r["duration_minutes"],
+            "subfolder": r["subfolder"],
+            "schedule_id": r["id"],
+        }
+        if r["schedule_type"] == "weekly":
+            trigger = CronTrigger(day_of_week=r["day_of_week"], hour=hour, minute=minute)
+            scheduler.add_job(start_rip, trigger=trigger, id=job_id, kwargs=kwargs, replace_existing=True)
+        elif r["schedule_type"] == "once" and r["run_date"]:
+            run_dt = datetime.strptime(f"{r['run_date']} {r['run_time']}", "%Y-%m-%d %H:%M")
+            if run_dt > now:
+                trigger = DateTrigger(run_date=run_dt)
+                scheduler.add_job(start_rip, trigger=trigger, id=job_id, kwargs=kwargs, replace_existing=True)
+
+
+@app.route("/health")
+def health():
+    return jsonify({"status": "ok", "version": get_version()})
+
+
+@app.route("/")
+def index():
+    with get_conn() as conn:
+        streams = conn.execute("SELECT * FROM streams ORDER BY name ASC").fetchall()
+        schedules = conn.execute(
+            """
+            SELECT s.*, st.name AS stream_name, st.url AS stream_url
+            FROM schedules s
+            JOIN streams st ON s.stream_id = st.id
+            ORDER BY s.enabled DESC, s.id DESC
+            """
+        ).fetchall()
+        history = conn.execute("SELECT * FROM history ORDER BY id DESC LIMIT 15").fetchall()
+
+    next_runs = {}
+    for job in scheduler.get_jobs():
+        if job.next_run_time:
+            next_runs[job.id] = job.next_run_time.strftime("%Y-%m-%d %a %I:%M %p")
+
+    return render_template(
+        "index.html",
+        version=get_version(),
+        streams=streams,
+        schedules=schedules,
+        history=history,
+        active=list_active(),
+        next_runs=next_runs,
+        now_str=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    )
+
+
+@app.route("/streams/add", methods=["POST"])
+def add_stream():
+    name = request.form.get("name", "").strip()
+    url = request.form.get("url", "").strip()
+    notes = request.form.get("notes", "").strip()
+    if name and url:
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with get_conn() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO streams (name, url, notes, created_at) VALUES (?, ?, ?, ?)",
+                (name, url, notes, now),
+            )
+    return redirect(url_for("index"))
+
+
+@app.route("/streams/<int:stream_id>/delete", methods=["POST"])
+def delete_stream(stream_id):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM streams WHERE id = ?", (stream_id,))
+    sync_scheduler()
+    return redirect(url_for("index"))
+
+
+@app.route("/schedules/add", methods=["POST"])
+def add_schedule():
+    stream_id = int(request.form.get("stream_id"))
+    schedule_type = request.form.get("schedule_type", "weekly")
+    day_of_week = request.form.get("day_of_week", "fri")
+    run_date = request.form.get("run_date", "")
+    run_time = request.form.get("run_time", "16:59")
+    duration_minutes = int(request.form.get("duration_minutes", 64))
+    filename_pattern = request.form.get("filename_pattern", "CtD").strip() or "CtD"
+    subfolder = request.form.get("subfolder", "").strip()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO schedules
+            (stream_id, schedule_type, day_of_week, run_date, run_time, duration_minutes, filename_pattern, subfolder, enabled, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+            """,
+            (stream_id, schedule_type, day_of_week, run_date, run_time, duration_minutes, filename_pattern, subfolder, now),
+        )
+    sync_scheduler()
+    return redirect(url_for("index"))
+
+
+@app.route("/schedules/<int:schedule_id>/toggle", methods=["POST"])
+def toggle_schedule(schedule_id):
+    with get_conn() as conn:
+        conn.execute("UPDATE schedules SET enabled = 1 - enabled WHERE id = ?", (schedule_id,))
+    sync_scheduler()
+    return redirect(url_for("index"))
+
+
+@app.route("/schedules/<int:schedule_id>/delete", methods=["POST"])
+def delete_schedule(schedule_id):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM schedules WHERE id = ?", (schedule_id,))
+    sync_scheduler()
+    return redirect(url_for("index"))
+
+
+@app.route("/rip/now", methods=["POST"])
+def rip_now():
+    stream_id = int(request.form.get("stream_id"))
+    duration_minutes = int(request.form.get("duration_minutes", 4))
+    pattern = request.form.get("filename_pattern", "CtD_Test").strip() or "CtD_Test"
+    subfolder = request.form.get("subfolder", "").strip()
+    start_rip(stream_id=stream_id, schedule_type="weekly", pattern=pattern, duration_minutes=duration_minutes, subfolder=subfolder)
+    return redirect(url_for("index"))
+
+
+@app.route("/rip/stop/<int:history_id>", methods=["POST"])
+def rip_stop(history_id):
+    stop_rip(history_id)
+    return redirect(url_for("index"))
+
+
+if __name__ == "__main__":
+    init_db()
+    scheduler.start()
+    sync_scheduler()
+    app.run(host="0.0.0.0", port=8088, debug=False)
