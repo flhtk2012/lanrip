@@ -1,20 +1,58 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LANrip v{{ version }}</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
-<style>body{padding-top:1rem;padding-bottom:3rem}.badge-run{background:#16a34a;color:#fff;padding:2px 8px;border-radius:6px;font-size:.8rem}.badge-off{background:#475569;color:#fff;padding:2px 8px;border-radius:6px;font-size:.8rem}.inline-form{display:inline;margin:0}.btn-sm{padding:4px 10px;font-size:.82rem;margin:0}article{margin-bottom:1.25rem}</style></head>
-<body>
-<main class="container">
-<header style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;"><div><h2 style="margin:0;">LANrip v{{ version }}</h2><small>Container Time: {{ now_str }} | User: <code>dockeruser (1001:100)</code></small></div><a href="/" role="button" class="outline btn-sm">Refresh</a></header>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body><div class="wrap">
+<div class="top"><div><h1>LANrip v{{ version }}</h1><span class="mu">Time: {{ now_str }} | dockeruser (1000:100)</span></div><a href="/" class="btn bo bsm">Refresh</a></div>
 {% if active %}
-<article style="border-left:4px solid #16a34a;"><header><strong>Active Recordings ({{ active|length }})</strong></header><table><thead><tr><th>Stream</th><th>File</th><th>Started</th><th>Target</th><th>Size</th><th>Action</th></tr></thead><tbody>{% for j in active %}<tr><td>{{ j.stream_name }}</td><td><code>{{ j.filename }}</code></td><td>{{ j.started_at }}</td><td>{{ j.duration_minutes }} min</td><td><strong>{{ j.size_mb }} MB</strong></td><td><form class="inline-form" method="post" action="/rip/stop/{{ j.history_id }}"><button type="submit" class="secondary btn-sm">Stop</button></form></td></tr>{% endfor %}</tbody></table></article>
+<div class="card" style="border-left:3px solid var(--ok)"><div class="ch"><span>Active Recordings ({{ active|length }})</span></div>
+<table><thead><tr><th>Stream</th><th>File</th><th>Started</th><th>Target</th><th>Size</th><th></th></tr></thead><tbody>
+{% for j in active %}<tr><td>{{ j.stream_name }}</td><td><code>{{ j.filename }}</code></td><td>{{ j.started_at }}</td><td>{{ j.duration_minutes }}m</td><td><strong>{{ j.size_mb }} MB</strong></td><td><form class="inl" method="post" action="/rip/stop/{{ j.history_id }}"><button type="submit" class="btn bdg bsm">Stop</button></form></td></tr>{% endfor %}
+</tbody></table></div>
 {% endif %}
-<div class="grid"><article><header><strong>Quick Rip Now (Ad-Hoc)</strong></header><form method="post" action="/rip/now"><label>Saved Stream<select name="stream_id" required>{% for st in streams %}<option value="{{ st.id }}">{{ st.name }}</option>{% endfor %}</select></label><div class="grid"><label>Duration (min)<input type="number" name="duration_minutes" value="4" min="1" max="600" required></label><label>Filename Prefix<input type="text" name="filename_pattern" value="CtD_Test" required></label></div><label>Subfolder (Optional)<input type="text" name="subfolder" placeholder="blank = root"></label><button type="submit" {% if not streams %}disabled{% endif %}>Start Rip Immediately</button></form></article><article><header><strong>Stream Library</strong></header><form method="post" action="/streams/add"><div class="grid"><label>Stream Name<input type="text" name="name" placeholder="The Summit - CtD" required></label><label>Notes<input type="text" name="notes" placeholder="Optional"></label></div><label>Stream URL<input type="url" name="url" placeholder="http://..." required></label><button type="submit" class="secondary">Save Stream</button></form>{% if streams %}<hr><table><thead><tr><th>Name</th><th>URL</th><th></th></tr></thead><tbody>{% for st in streams %}<tr><td><strong>{{ st.name }}</strong><br><small>{{ st.notes }}</small></td><td><small><code>{{ st.url[:40] }}{% if st.url|length > 40 %}...{% endif %}</code></small></td><td><form class="inline-form" method="post" action="/streams/{{ st.id }}/delete"><button type="submit" class="outline secondary btn-sm">Del</button></form></td></tr>{% endfor %}</tbody></table>{% endif %}</article></div>
-<article><header><strong>Schedule a Recording</strong></header><form method="post" action="/schedules/add"><div class="grid"><label>Stream<select name="stream_id" required>{% for st in streams %}<option value="{{ st.id }}">{{ st.name }}</option>{% endfor %}</select></label><label>Frequency<select name="schedule_type" id="schedType" onchange="toggleFreq()"><option value="weekly">Weekly</option><option value="once">One-Time</option></select></label><label id="dowBox">Day<select name="day_of_week"><option value="mon">Mon</option><option value="tue">Tue</option><option value="wed">Wed</option><option value="thu">Thu</option><option value="fri" selected>Fri</option><option value="sat">Sat</option><option value="sun">Sun</option></select></label><label id="dateBox" style="display:none;">Date<input type="date" name="run_date"></label></div><div class="grid"><label>Start<input type="time" name="run_time" value="16:59" required></label><label>Min<input type="number" name="duration_minutes" value="64" min="1" max="600" required></label><label>Prefix<input type="text" name="filename_pattern" value="CtD" required></label><label>Folder<input type="text" name="subfolder" placeholder="optional"></label></div><button type="submit" {% if not streams %}disabled{% endif %}>Add Schedule</button></form>{% if schedules %}<hr><table><thead><tr><th>Status</th><th>Stream</th><th>When</th><th>Dur</th><th>Name</th><th>Next</th><th>Actions</th></tr></thead><tbody>{% for s in schedules %}<tr><td>{% if s.enabled %}<span class="badge-run">Active</span>{% else %}<span class="badge-off">Paused</span>{% endif %}</td><td>{{ s.stream_name }}</td><td>{% if s.schedule_type == "weekly" %}Every {{ s.day_of_week|upper }} {{ s.run_time }}{% else %}{{ s.run_date }} {{ s.run_time }}{% endif %}</td><td>{{ s.duration_minutes }}m</td><td><code>{{ s.filename_pattern }}</code></td><td><small>{{ next_runs.get("sched_" ~ s.id, "-") }}</small></td><td><form class="inline-form" method="post" action="/schedules/{{ s.id }}/toggle"><button type="submit" class="outline btn-sm">{% if s.enabled %}Pause{% else %}On{% endif %}</button></form> <form class="inline-form" method="post" action="/schedules/{{ s.id }}/delete"><button type="submit" class="outline secondary btn-sm">Del</button></form></td></tr>{% endfor %}</tbody></table>{% endif %}</article>
-<article><header><strong>Recent History</strong></header><table><thead><tr><th>Stream</th><th>File</th><th>Started</th><th>Size</th><th>Status</th></tr></thead><tbody>{% for h in history %}<tr><td>{{ h.stream_name }}</td><td><code>{{ h.output_file }}</code></td><td><small>{{ h.started_at }}</small></td><td>{{ (h.file_size_bytes / 1048576)|round(2) }} MB</td><td>{{ h.status }}</td></tr>{% endfor %}</tbody></table></article>
-</main>
-<script>function toggleFreq(){const w=document.getElementById("schedType").value==="weekly";document.getElementById("dowBox").style.display=w?"block":"none";document.getElementById("dateBox").style.display=w?"none":"block";}</script>
-</body>
-</html>
+<div class="row2">
+<div class="card"><div class="ch"><span>Quick Rip Now (Ad-Hoc)</span><span class="mu">Pick saved or type URL</span></div>
+<form method="post" action="/rip/now">
+<div class="fg"><div><label>Stream URL (Saved + .env Combo)</label>
+{% set def_url = streams<0>.url if streams else env_url %}
+<input type="url" name="stream_url" list="streamCombo" value="{{ def_url }}" placeholder="Pick or enter stream URL" required>
+<datalist id="streamCombo">
+{% for st in streams %}<option value="{{ st.url }}">{{ st.name }}{% if st.notes %} ({{ st.notes }}){% endif %}</option>{% endfor %}
+{% if env_url and (env_url not in streams|map(attribute='url')|list) %}<option value="{{ env_url }}">{{ env_prefix }} (.env STREAM_URL)</option>{% endif %}
+</datalist></div></div>
+<div class="fg g3"><div><label>Filename Prefix</label><input type="text" name="filename_pattern" value="{{ env_prefix }}_Test" required></div>
+<div><label>Duration (min)</label><input type="number" name="duration_minutes" value="4" min="1" max="600" required></div>
+<div><label>Subfolder</label><input type="text" name="subfolder" placeholder="root"></div></div>
+<button type="submit" class="btn bp bw">Start Rip Immediately</button></form></div>
+<div class="card"><div class="ch"><span>Stream Library ({{ streams|length }})</span></div>
+<form method="post" action="/streams/add">
+<div class="fg g2"><div><label>Name</label><input type="text" name="name" placeholder="The Summit - CtD" required></div>
+<div><label>Notes</label><input type="text" name="notes" placeholder="Optional"></div></div>
+<div class="fg" style="grid-template-columns:1fr auto;align-items:end"><div><label>Stream URL</label><input type="url" name="url" value="{{ env_url if not streams else '' }}" placeholder="Stream URL" required></div>
+<button type="submit" class="btn bs">Save</button></div></form>
+{% if streams %}<div class="sc"><table><thead><tr><th>Name</th><th>URL</th><th></th></tr></thead><tbody>
+{% for st in streams %}<tr><td><strong>{{ st.name }}</strong>{% if st.notes %} <span class="mu">({{ st.notes }})</span>{% endif %}</td><td><code title="{{ st.url }}">{{ st.url<:38> }}{% if st.url|length > 38 %}...{% endif %}</code></td><td><form class="inl" method="post" action="/streams/{{ st.id }}/delete"><button type="submit" class="btn bdg bsm">Del</button></form></td></tr>{% endfor %}
+</tbody></table></div>{% endif %}</div></div>
+<div class="card"><div class="ch"><span>Schedule a Recording</span></div>
+<form method="post" action="/schedules/add">
+<div class="fg g4"><div><label>Stream</label><select name="stream_id" required>{% for st in streams %}<option value="{{ st.id }}">{{ st.name }} ({{ st.url<:28> }}...)</option>{% endfor %}</select></div>
+<div><label>Frequency</label><select name="schedule_type" id="schedType" onchange="toggleFreq()"><option value="weekly">Weekly</option><option value="once">One-Time</option></select></div>
+<div id="dowBox"><label>Day</label><select name="day_of_week"><option value="mon">Mon</option><option value="tue">Tue</option><option value="wed">Wed</option><option value="thu">Thu</option><option value="fri" selected>Fri</option><option value="sat">Sat</option><option value="sun">Sun</option></select></div>
+<div id="dateBox" style="display:none"><label>Date</label><input type="date" name="run_date"></div>
+<div><label>Start Time</label><input type="time" name="run_time" value="16:59" required></div></div>
+<div class="fg g4"><div><label>Duration (min)</label><input type="number" name="duration_minutes" value="64" min="1" max="600" required></div>
+<div><label>Filename Prefix</label><input type="text" name="filename_pattern" value="{{ env_prefix }}" required></div>
+<div><label>Subfolder</label><input type="text" name="subfolder" placeholder="optional"></div>
+<div style="display:flex;align-items:end"><button type="submit" class="btn bp bw" {% if not streams %}disabled{% endif %}>Add Schedule</button></div></div></form>
+{% if schedules %}<table><thead><tr><th>Status</th><th>Stream</th><th>When</th><th>Dur</th><th>Prefix</th><th>Next Run</th><th></th></tr></thead><tbody>
+{% for s in schedules %}<tr><td>{% if s.enabled %}<span class="bg-on">Active</span>{% else %}<span class="bg-off">Paused</span>{% endif %}</td><td>{{ s.stream_name }}</td><td>{% if s.schedule_type == 'weekly' %}Every {{ s.day_of_week|upper }} {{ s.run_time }}{% else %}{{ s.run_date }} {{ s.run_time }}{% endif %}</td><td>{{ s.duration_minutes }}m</td><td><code>{{ s.filename_pattern }}</code></td><td class="mu">{{ next_runs.get('sched_' ~ s.id, '-') }}</td><td><form class="inl" method="post" action="/schedules/{{ s.id }}/toggle"><button type="submit" class="btn bo bsm">{% if s.enabled %}Pause{% else %}On{% endif %}</button></form> <form class="inl" method="post" action="/schedules/{{ s.id }}/delete"><button type="submit" class="btn bdg bsm">Del</button></form></td></tr>{% endfor %}
+</tbody></table>{% endif %}</div>
+<div class="card"><div class="ch"><span>Recent History (Last 15)</span></div>
+<div class="sc"><table><thead><tr><th>Stream</th><th>Output File</th><th>Started</th><th>Size</th><th>Status</th></tr></thead><tbody>
+{% for h in history %}<tr><td>{{ h.stream_name }}</td><td><code>{{ h.output_file }}</code></td><td class="mu">{{ h.started_at }}</td><td>{{ (h.file_size_bytes / 1048576)|round(2) }} MB</td><td>{{ h.status }}</td></tr>{% endfor %}
+</tbody></table></div></div>
+</div>
+<script>function toggleFreq(){const w=document.getElementById('schedType').value==='weekly';document.getElementById('dowBox').style.display=w?'block':'none';document.getElementById('dateBox').style.display=w?'none':'block';}</script>
+</body></html>

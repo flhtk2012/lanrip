@@ -86,6 +86,8 @@ def index():
         active=list_active(),
         next_runs=next_runs,
         now_str=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        env_url=os.environ.get("STREAM_URL", "").strip(),
+        env_prefix=os.environ.get("SHOW_PREFIX", "CtD").strip() or "CtD",
     )
 
 
@@ -155,11 +157,25 @@ def delete_schedule(schedule_id):
 
 @app.route("/rip/now", methods=["POST"])
 def rip_now():
-    stream_id = int(request.form.get("stream_id"))
+    url = request.form.get("stream_url", "").strip()
     duration_minutes = int(request.form.get("duration_minutes", 4))
     pattern = request.form.get("filename_pattern", "CtD_Test").strip() or "CtD_Test"
     subfolder = request.form.get("subfolder", "").strip()
-    start_rip(stream_id=stream_id, schedule_type="weekly", pattern=pattern, duration_minutes=duration_minutes, subfolder=subfolder)
+    stream_id = None
+    with get_conn() as conn:
+        if url:
+            row = conn.execute("SELECT id FROM streams WHERE url = ?", (url,)).fetchone()
+            if row:
+                stream_id = row["id"]
+            else:
+                now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                cur = conn.execute(
+                    "INSERT INTO streams (name, url, notes, created_at) VALUES (?, ?, ?, ?)",
+                    (pattern, url, "Added via Quick Rip", now),
+                )
+                stream_id = cur.lastrowid
+    if stream_id:
+        start_rip(stream_id=stream_id, schedule_type="weekly", pattern=pattern, duration_minutes=duration_minutes, subfolder=subfolder)
     return redirect(url_for("index"))
 
 
