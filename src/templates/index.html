@@ -33,11 +33,11 @@
 <div class="fg" style="grid-template-columns:1fr auto;align-items:end"><div><label>Stream URL</label><input type="url" name="url" value="{{ env_url if not streams else '' }}" placeholder="Stream URL" required></div>
 <button type="submit" class="btn bs">Save</button></div></form>
 {% if streams %}<div class="sc"><table><thead><tr><th>Name</th><th>URL</th><th></th></tr></thead><tbody>
-{% for st in streams %}<tr><td><strong>{{ st.name }}</strong>{% if st.notes %} <span class="mu">({{ st.notes }})</span>{% endif %}</td><td><code title="{{ st.url }}">{{ st.url<:38> }}{% if st.url|length > 38 %}...{% endif %}</code></td><td><form class="inl" method="post" action="/streams/{{ st.id }}/delete"><button type="submit" class="btn bdg bsm">Del</button></form></td></tr>{% endfor %}
+{% for st in streams %}<tr><td style="white-space:nowrap"><strong>{{ st.name }}</strong>{% if st.notes %} <span class="mu">({{ st.notes }})</span>{% endif %}</td><td style="word-break:break-all"><code>{{ st.url }}</code></td><td style="width:1%;white-space:nowrap"><form class="inl" method="post" action="/streams/{{ st.id }}/delete"><button type="submit" class="btn bdg bsm">Del</button></form></td></tr>{% endfor %}
 </tbody></table></div>{% endif %}</div></div>
 <div class="card"><div class="ch"><span>Schedule a Recording</span></div>
 <form method="post" action="/schedules/add">
-<div class="fg g4"><div><label>Stream</label><select name="stream_id" required>{% for st in streams %}<option value="{{ st.id }}">{{ st.name }} ({{ st.url<:28> }}...)</option>{% endfor %}</select></div>
+<div class="fg g4"><div><label>Stream</label><select name="stream_id" required>{% for st in streams %}<option value="{{ st.id }}">{{ st.name }} ({{ st.url|truncate(28, True) }})</option>{% endfor %}</select></div>
 <div><label>Frequency</label><select name="schedule_type" id="schedType" onchange="toggleFreq()"><option value="weekly">Weekly</option><option value="once">One-Time</option></select></div>
 <div id="dowBox"><label>Day</label><select name="day_of_week"><option value="mon">Mon</option><option value="tue">Tue</option><option value="wed">Wed</option><option value="thu">Thu</option><option value="fri" selected>Fri</option><option value="sat">Sat</option><option value="sun">Sun</option></select></div>
 <div id="dateBox" style="display:none"><label>Date</label><input type="date" name="run_date"></div>
