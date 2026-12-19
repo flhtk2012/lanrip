@@ -16,7 +16,7 @@
 <div class="card"><div class="ch"><span>Quick Rip Now (Ad-Hoc)</span><span class="mu">Pick saved or type URL</span></div>
 <form method="post" action="/rip/now">
 <div class="fg"><div><label>Stream URL (Saved + .env Combo)</label>
-{% set def_url = streams<0>.url if streams else env_url %}
+{% set def_url = (streams|first).url if streams else env_url %}
 <input type="url" name="stream_url" list="streamCombo" value="{{ def_url }}" placeholder="Pick or enter stream URL" required>
 <datalist id="streamCombo">
 {% for st in streams %}<option value="{{ st.url }}">{{ st.name }}{% if st.notes %} ({{ st.notes }}){% endif %}</option>{% endfor %}
