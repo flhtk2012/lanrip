@@ -11,8 +11,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     python3-apscheduler \
     python3-flask \
+    ffmpeg \
     streamripper \
     tzdata \
+    && curl -fsSL https:https://github.com -o /usr/local/bin/yt-dlp \
+    && chmod a+rx /usr/local/bin/yt-dlp \
+    && yt-dlp --version \
     && python3 -c "import flask, apscheduler, sqlite3; print('Deps OK')" \
     && rm -rf /var/lib/apt/lists/*
 

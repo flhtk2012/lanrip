@@ -16,6 +16,22 @@ def safe_name(text):
     return cleaned.strip("_") or "LANrip"
 
 
+
+ON_DEMAND_DOMAINS = (
+    "soundcloud.com",
+    "mixcloud.com",
+    "youtube.com",
+    "youtu.be",
+    "bandcamp.com",
+    "vimeo.com",
+)
+
+
+def is_on_demand_url(url):
+    low = url.lower()
+    return any(d in low for d in ON_DEMAND_DOMAINS) or low.endswith((".m3u8", ".mp3", ".m4a", ".ogg"))
+
+
 def build_output_path(schedule_type, pattern, subfolder):
     sub = safe_name(subfolder) if subfolder and subfolder.strip() else ""
     out_dir = os.path.join(RECORDINGS_ROOT, sub) if sub else RECORDINGS_ROOT
@@ -52,14 +68,26 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
         )
         history_id = cur.lastrowid
 
-    cmd = [
-        "streamripper",
-        stream["url"],
-        "-d", out_dir,
-        "-l", str(duration_sec),
-        "-a", filename,
-        "-o", "always",
-    ]
+    if is_on_demand_url(stream["url"]):
+        out_tmpl = os.path.join(out_dir, f"{filename}.%(ext)s")
+        cmd = [
+            "yt-dlp",
+            "-x",
+            "--audio-format", "mp3",
+            "--audio-quality", "0",
+            "--no-playlist",
+            "-o", out_tmpl,
+            stream["url"],
+        ]
+    else:
+        cmd = [
+            "streamripper",
+            stream["url"],
+            "-d", out_dir,
+            "-l", str(duration_sec),
+            "-a", filename,
+            "-o", "always",
+        ]
 
     def _worker():
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -111,7 +139,17 @@ def list_active():
     with active_lock:
         for hid, job in active_jobs.items():
             mp3 = job["mp3_path"]
-            size_mb = round(os.path.getsize(mp3) / (1024 * 1024), 2) if os.path.exists(mp3) else 0.0
+            cur_bytes = 0
+            if os.path.exists(mp3):
+                cur_bytes = os.path.getsize(mp3)
+            else:
+                stem = os.path.splitext(mp3)[0]
+                parent = os.path.dirname(mp3)
+                if os.path.isdir(parent):
+                    for fn in os.listdir(parent):
+                        if fn.startswith(os.path.basename(stem)):
+                            cur_bytes = max(cur_bytes, os.path.getsize(os.path.join(parent, fn)))
+            size_mb = round(cur_bytes / (1024 * 1024), 2)
             items.append({
                 "history_id": hid,
                 "stream_name": job["stream_name"],
