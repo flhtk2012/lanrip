@@ -50,7 +50,7 @@ def build_output_path(schedule_type, pattern, subfolder):
     return out_dir, filename
 
 
-def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=64, subfolder="", schedule_id=None):
+def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=64, subfolder="", schedule_id=None, delete_cue=True):
     with get_conn() as conn:
         stream = conn.execute("SELECT * FROM streams WHERE id = ?", (stream_id,)).fetchone()
         if not stream:
@@ -111,6 +111,9 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
             active_jobs.pop(history_id, None)
 
         status = "Stopped" if was_stopped else ("Completed" if proc.returncode == 0 else f"Error ({proc.returncode})")
+        if status == "Completed" and delete_cue:
+            cp = os.path.join(out_dir, f"{filename}.cue")
+            if os.path.exists(cp): os.remove(cp)
         with get_conn() as conn:
             conn.execute(
                 "UPDATE history SET finished_at = ?, status = ?, file_size_bytes = ? WHERE id = ?",

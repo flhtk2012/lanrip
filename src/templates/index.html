@@ -13,19 +13,7 @@
 </tbody></table></div>
 {% endif %}
 <div class="row2">
-<div class="card"><div class="ch"><span>Quick Rip Now (Ad-Hoc)</span><span class="mu">Pick saved or type URL</span></div>
-<form method="post" action="/rip/now">
-<div class="fg"><div><label>Stream URL (Saved + .env Combo)</label>
-{% set def_url = (streams|first).url if streams else env_url %}
-<input type="url" name="stream_url" list="streamCombo" value="{{ def_url }}" placeholder="Pick or enter stream URL" required>
-<datalist id="streamCombo">
-{% for st in streams %}<option value="{{ st.url }}">{{ st.name }}{% if st.notes %} ({{ st.notes }}){% endif %}</option>{% endfor %}
-{% if env_url and (env_url not in streams|map(attribute='url')|list) %}<option value="{{ env_url }}">{{ env_prefix }} (.env STREAM_URL)</option>{% endif %}
-</datalist></div></div>
-<div class="fg g3"><div><label>Filename Prefix</label><input type="text" name="filename_pattern" value="{{ env_prefix }}_Test" required></div>
-<div><label>Duration (min)</label><input type="number" name="duration_minutes" value="4" min="1" max="600" required></div>
-<div><label>Subfolder</label><input type="text" name="subfolder" placeholder="root"></div></div>
-<div class="rbar"><button type="submit" class="btn bp" style="white-space:nowrap">Rip Now</button><div class="pbar"><div class="pfill" id="ripFill"></div><span class="ptxt" id="ripTxt">Ready</span></div></div></form></div>
+<div class="card"><div class="ch"><span>Quick Rip Now (Ad-Hoc)</span><form class="inl" method="post" action="/cue/cleanup"><button type="submit" class="btn bo bsm">Clean .cue Files</button></form></div><form method="post" action="/rip/now"><div class="fg g2"><div><label>Saved Stream</label><select name="stream_id">{% for st in streams %}<option value="{{ st.id }}">{{ st.name }} ({{ st.url|truncate(32, True) }})</option>{% endfor %}</select></div><div><label>Or Custom URL</label><input type="url" name="custom_url" placeholder="Optional override URL"></div></div><div class="fg g3"><div><label>Filename Prefix</label><input type="text" name="filename_pattern" value="{{ env_prefix }}_Test" required></div><div><label>Duration (min)</label><input type="number" name="duration_minutes" value="4" min="1" max="600" required></div><div><label>Subfolder</label><input type="text" name="subfolder" placeholder="root"></div></div><div class="rbar"><button type="submit" class="btn bp" style="white-space:nowrap">Rip Now</button><label style="display:inline-flex;align-items:center;gap:4px;margin:0;white-space:nowrap;cursor:pointer"><input type="checkbox" name="delete_cue" value="1" checked style="width:auto">Del .cue</label><div class="pbar"><div class="pfill" id="ripFill"></div><span class="ptxt" id="ripTxt">Ready</span></div></div></form></div>
 <div class="card"><div class="ch"><span>Stream Library ({{ streams|length }})</span></div>
 <form method="post" action="/streams/add">
 <div class="fg g2"><div><label>Name</label><input type="text" name="name" placeholder="The Summit - CtD" required></div>

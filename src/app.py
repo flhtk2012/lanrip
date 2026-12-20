@@ -162,11 +162,14 @@ def delete_schedule(schedule_id):
 
 @app.route("/rip/now", methods=["POST"])
 def rip_now():
-    url = request.form.get("stream_url", "").strip()
+    custom_url = request.form.get("custom_url", "").strip()
+    sel_id = request.form.get("stream_id", "").strip()
+    delete_cue = bool(request.form.get("delete_cue"))
     duration_minutes = int(request.form.get("duration_minutes", 4))
     pattern = request.form.get("filename_pattern", "CtD_Test").strip() or "CtD_Test"
     subfolder = request.form.get("subfolder", "").strip()
-    stream_id = None
+    stream_id = int(sel_id) if (not custom_url and sel_id.isdigit()) else None
+    url = custom_url
     with get_conn() as conn:
         if url:
             row = conn.execute("SELECT id FROM streams WHERE url = ?", (url,)).fetchone()
@@ -180,7 +183,14 @@ def rip_now():
                 )
                 stream_id = cur.lastrowid
     if stream_id:
-        start_rip(stream_id=stream_id, schedule_type="weekly", pattern=pattern, duration_minutes=duration_minutes, subfolder=subfolder)
+        start_rip(stream_id=stream_id, schedule_type="weekly", pattern=pattern, duration_minutes=duration_minutes, subfolder=subfolder, delete_cue=delete_cue)
+    return redirect(url_for("index"))
+
+
+@app.route("/cue/cleanup", methods=["POST"])
+def cue_cleanup():
+    n = sum(1 for r, _, fs in os.walk("/data/recordings") for f in fs if f.lower().endswith(".cue") and not os.remove(os.path.join(r, f)))
+    flash(f"Removed {n} .cue file(s).")
     return redirect(url_for("index"))
 
 
