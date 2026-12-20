@@ -70,6 +70,7 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
                 "mp3_path": mp3_path,
                 "started_at": started_at,
                 "duration_minutes": duration_minutes,
+                "schedule_id": schedule_id,
                 "proc": proc,
             }
 
@@ -118,5 +119,8 @@ def list_active():
                 "started_at": job["started_at"],
                 "duration_minutes": job["duration_minutes"],
                 "size_mb": size_mb,
+                "schedule_id": job.get("schedule_id"),
+                "elapsed_sec": max(0, int((datetime.now() - datetime.strptime(job["started_at"], "%Y-%m-%d %H:%M:%S")).total_seconds())),
+                "duration_sec": max(1, int(job["duration_minutes"]) * 60),
             })
     return items

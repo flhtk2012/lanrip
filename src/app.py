@@ -53,6 +53,11 @@ def sync_scheduler():
                 scheduler.add_job(start_rip, trigger=trigger, id=job_id, kwargs=kwargs, replace_existing=True)
 
 
+@app.route("/api/active")
+def api_active():
+    return jsonify(list_active())
+
+
 @app.route("/health")
 def health():
     return jsonify({"status": "ok", "version": get_version()})
