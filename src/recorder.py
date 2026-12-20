@@ -39,7 +39,7 @@ def build_output_path(schedule_type, pattern, subfolder):
 
     now = datetime.now()
     stamp = now.strftime("%Y_%m_%d_%a%H%M") + ("am" if now.hour < 12 else "pm")
-    base = safe_name(pattern)
+    base = safe_name(re.sub(r"\.mp3$", "", pattern.strip(), flags=re.I))
 
     if schedule_type == "once" and "{stamp}" not in pattern:
         filename = base
