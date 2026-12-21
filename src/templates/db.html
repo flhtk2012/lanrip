@@ -3,7 +3,7 @@
 <style>.db-in{width:100%;min-width:0;padding:3px 4px;font-size:12px}th,td{padding:3px 3px}.tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center}</style>
 </head><body><div class="wrap">
 <div class="top"><div><h1>LANrip DB Manager <span class="mu">v{{ version }}</span></h1><span class="mu">/data/db/lanrip.db</span></div>
-<div class="tabs"><a href="/" class="btn bo bsm">Dashboard</a><a href="/db" class="btn bp bsm">DB Manager</a><a href="/db/download" class="btn bo bsm">Download .db</a></div></div>
+<div class="tabs"><a href="/" class="btn bo bsm">Dashboard</a><a href="/db" class="btn bp bsm">DB Manager</a><a href="/db/download" class="btn bo bsm">Download .db</a> <form class="inl" method="post" action="/db/backup-wipe" onsubmit="return confirm('Save compressed .db.gz backup to /data/db/backups/ (and download it) then WIPE all tables in lanrip.db?')"><button type="submit" class="btn bdg bsm">Backup &amp; Wipe DB</button></form></div></div>
 {% if msg %}<div class="card" style="border-color:#38bdf8;padding:8px 12px">{{ msg }}</div>{% endif %}
 <div class="card"><div class="ch"><div class="tabs">{% for t in tables %}<a href="/db?table={{ t }}" class="btn {{ 'bp' if t == table else 'bo' }} bsm">{{ t }}</a>{% endfor %}</div>
 <div class="tabs"><form class="inl" method="post" action="/db?table=history"><input type="hidden" name="act" value="clear_bad"><button type="submit" class="btn bo bsm">Clear Non-Completed</button></form>

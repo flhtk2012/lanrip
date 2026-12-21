@@ -1,10 +1,13 @@
+import gzip
+import shutil
+import sqlite3
 import os
 from datetime import datetime
 from flask import Flask, render_template, request, redirect, url_for, send_file, jsonify
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
-from db import init_db, get_conn
+from db import init_db, get_conn, DB_PATH
 from recorder import start_rip, stop_rip, list_active
 
 app = Flask(__name__)
@@ -244,6 +247,31 @@ def db_manager():
 @app.route("/db/download")
 def db_download():
     return send_file("/data/db/lanrip.db", as_attachment=True, download_name="lanrip.db")
+
+
+@app.route("/db/backup-wipe", methods=["POST"])
+def db_backup_wipe():
+    backup_dir = os.path.join(os.path.dirname(DB_PATH), "backups")
+    os.makedirs(backup_dir, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    raw_bak = os.path.join(backup_dir, f"lanrip_{ts}.db")
+    gz_bak = f"{raw_bak}.gz"
+    with sqlite3.connect(DB_PATH) as src, sqlite3.connect(raw_bak) as dst:
+        src.backup(dst)
+    with open(raw_bak, "rb") as f_in, gzip.open(gz_bak, "wb", compresslevel=6) as f_out:
+        shutil.copyfileobj(f_in, f_out)
+    os.remove(raw_bak)
+    with get_conn() as conn:
+        conn.executescript("""
+            DELETE FROM history;
+            DELETE FROM schedules;
+            DELETE FROM streams;
+            DELETE FROM sqlite_sequence WHERE name IN ('history', 'schedules', 'streams');
+        """)
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("VACUUM")
+    sync_scheduler()
+    return send_file(gz_bak, as_attachment=True, download_name=os.path.basename(gz_bak), mimetype="application/gzip")
 
 if __name__ == "__main__":
     init_db()
