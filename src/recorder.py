@@ -108,8 +108,12 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
                 "proc": proc,
             }
 
+        last_err = ""
         if proc.stdout:
             for line in proc.stdout:
+                sline = line.strip()
+                if "ERROR:" in sline or "Error" in sline:
+                    last_err = sline.split("ERROR:", 1)[-1].strip()[:120]
                 if vod:
                     m = re.search(r"\[download\]\s+(\d+(?:\.\d+)?)%", line)
                     if m:
@@ -132,7 +136,8 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
             was_stopped = active_jobs.get(history_id, {}).get("stopped", False)
             active_jobs.pop(history_id, None)
 
-        status = "Stopped" if was_stopped else ("Completed" if proc.returncode == 0 else f"Error ({proc.returncode})")
+        err_msg = f"Error ({proc.returncode}): {last_err}" if last_err else f"Error ({proc.returncode})"
+        status = "Stopped" if was_stopped else ("Completed" if proc.returncode == 0 else err_msg)
         if status == "Completed" and delete_cue:
             cp = os.path.join(out_dir, f"{filename}.cue")
             if os.path.exists(cp):
