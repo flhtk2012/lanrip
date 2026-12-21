@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LANrip DB v{{ version }}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-<style>.db-in{width:100%;min-width:90px;padding:4px 6px;font-size:12px}.tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center}</style>
+<style>.db-in{width:100%;min-width:0;padding:3px 4px;font-size:12px}th,td{padding:3px 3px}.tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center}</style>
 </head><body><div class="wrap">
 <div class="top"><div><h1>LANrip DB Manager <span class="mu">v{{ version }}</span></h1><span class="mu">/data/db/lanrip.db</span></div>
 <div class="tabs"><a href="/" class="btn bo bsm">Dashboard</a><a href="/db" class="btn bp bsm">DB Manager</a><a href="/db/download" class="btn bo bsm">Download .db</a></div></div>
@@ -8,7 +8,7 @@
 <div class="card"><div class="ch"><div class="tabs">{% for t in tables %}<a href="/db?table={{ t }}" class="btn {{ 'bp' if t == table else 'bo' }} bsm">{{ t }}</a>{% endfor %}</div>
 <div class="tabs"><form class="inl" method="post" action="/db?table=history"><input type="hidden" name="act" value="clear_bad"><button type="submit" class="btn bo bsm">Clear Non-Completed</button></form>
 <form class="inl" method="post" action="/db?table={{ table }}"><input type="hidden" name="act" value="vacuum"><button type="submit" class="btn bo bsm">VACUUM</button></form></div></div>
-<div class="sc" style="max-height:460px"><table><thead><tr>{% for c in columns %}<th>{{ c }}</th>{% endfor %}<th>Actions</th></tr></thead><tbody>
+<div class="sc" style="max-height:460px"><table style="table-layout:fixed">{% if table == 'history' %}<colgroup><col style="width:44px"><col style="width:22%"><col style="width:38%"><col style="width:13%"><col style="width:13%"><col style="width:7%"><col style="width:7%"><col style="width:96px"></colgroup>{% elif table == 'streams' %}<colgroup><col style="width:44px"><col style="width:28%"><col style="width:36%"><col style="width:21%"><col style="width:15%"><col style="width:96px"></colgroup>{% endif %}<thead><tr>{% for c in columns %}<th>{{ c }}</th>{% endfor %}<th>Actions</th></tr></thead><tbody>
 {% for r in rows %}<tr><form method="post" action="/db?table={{ table }}"><input type="hidden" name="rowid" value="{{ r['id'] }}">
 {% for c in columns %}{% if c == 'id' %}<td><strong>{{ r[c] }}</strong></td>{% else %}<td><input class="db-in" type="text" name="col_{{ c }}" value="{{ r[c] if r[c] is not none else '' }}"></td>{% endif %}{% endfor %}
 <td style="white-space:nowrap"><button type="submit" name="act" value="save_row" class="btn bs bsm">Save</button>

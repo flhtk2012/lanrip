@@ -69,10 +69,12 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
         )
         history_id = cur.lastrowid
 
-    if is_on_demand_url(stream["url"]):
+    vod = is_on_demand_url(stream["url"])
+    if vod:
         out_tmpl = os.path.join(out_dir, f"{filename}.%(ext)s")
         cmd = [
             "yt-dlp",
+            "--newline",
             "-x",
             "--audio-format", "mp3",
             "--audio-quality", "0",
@@ -91,7 +93,7 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
         ]
 
     def _worker():
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         with active_lock:
             active_jobs[history_id] = {
                 "history_id": history_id,
@@ -100,8 +102,27 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
                 "started_at": started_at,
                 "duration_minutes": duration_minutes,
                 "schedule_id": schedule_id,
+                "is_vod": vod,
+                "progress_pct": 5 if vod else 0,
+                "stage": "Downloading" if vod else "Recording",
                 "proc": proc,
             }
+
+        if proc.stdout:
+            for line in proc.stdout:
+                if vod:
+                    m = re.search(r"\[download\]\s+(\d+(?:\.\d+)?)%", line)
+                    if m:
+                        pct = min(90, max(5, int(5 + float(m.group(1)) * 0.85)))
+                        with active_lock:
+                            if history_id in active_jobs:
+                                active_jobs[history_id]["progress_pct"] = pct
+                                active_jobs[history_id]["stage"] = f"DL {int(float(m.group(1)))}%"
+                    elif "[ExtractAudio]" in line or "Post-process" in line:
+                        with active_lock:
+                            if history_id in active_jobs:
+                                active_jobs[history_id]["progress_pct"] = 95
+                                active_jobs[history_id]["stage"] = "Converting MP3"
 
         proc.wait()
         finished_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -114,7 +135,8 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
         status = "Stopped" if was_stopped else ("Completed" if proc.returncode == 0 else f"Error ({proc.returncode})")
         if status == "Completed" and delete_cue:
             cp = os.path.join(out_dir, f"{filename}.cue")
-            if os.path.exists(cp): os.remove(cp)
+            if os.path.exists(cp):
+                os.remove(cp)
         with get_conn() as conn:
             conn.execute(
                 "UPDATE history SET finished_at = ?, status = ?, file_size_bytes = ? WHERE id = ?",
@@ -154,6 +176,9 @@ def list_active():
                         if fn.startswith(os.path.basename(stem)):
                             cur_bytes = max(cur_bytes, os.path.getsize(os.path.join(parent, fn)))
             size_mb = round(cur_bytes / (1024 * 1024), 2)
+            elapsed = max(0, int((datetime.now() - datetime.strptime(job["started_at"], "%Y-%m-%d %H:%M:%S")).total_seconds()))
+            dur_sec = max(1, int(job["duration_minutes"]) * 60)
+            pct = job.get("progress_pct", 0) if job.get("is_vod") else min(100, round(elapsed * 100 / dur_sec))
             items.append({
                 "history_id": hid,
                 "stream_name": job["stream_name"],
@@ -162,7 +187,10 @@ def list_active():
                 "duration_minutes": job["duration_minutes"],
                 "size_mb": size_mb,
                 "schedule_id": job.get("schedule_id"),
-                "elapsed_sec": max(0, int((datetime.now() - datetime.strptime(job["started_at"], "%Y-%m-%d %H:%M:%S")).total_seconds())),
-                "duration_sec": max(1, int(job["duration_minutes"]) * 60),
+                "is_vod": job.get("is_vod", False),
+                "progress_pct": pct,
+                "stage": job.get("stage", "Recording"),
+                "elapsed_sec": elapsed,
+                "duration_sec": dur_sec,
             })
     return items
