@@ -15,7 +15,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-pip \
     streamripper \
     tzdata \
-    && pip3 install --no-cache-dir --break-system-packages yt-dlp \
+    unzip \
+    && ARCH="$(uname -m)" \
+    && case "$ARCH" in aarch64|arm64) DARCH="aarch64-unknown-linux-gnu" ;; *) DARCH="x86_64-unknown-linux-gnu" ;; esac \
+    && curl -fsSL "https://github.com/denoland/deno/releases/latest/download/deno-${DARCH}.zip" -o /tmp/deno.zip \
+    && unzip -qo /tmp/deno.zip -d /usr/local/bin \
+    && chmod 755 /usr/local/bin/deno \
+    && rm -f /tmp/deno.zip \
+    && deno --version \
+    && pip3 install --no-cache-dir --break-system-packages -U "yt-dlp[default]" \
     && yt-dlp --version \
     && python3 -c "import flask, apscheduler, sqlite3; print('Deps OK')" \
     && rm -rf /var/lib/apt/lists/*
