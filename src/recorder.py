@@ -12,8 +12,9 @@ active_lock = threading.Lock()
 
 
 def safe_name(text):
-    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", text.strip())
-    return cleaned.strip("_") or "LANrip"
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", text.strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
+    return cleaned or "LANrip"
 
 
 

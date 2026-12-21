@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LANrip DB v{{ version }}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<style>.db-in{width:100%;min-width:90px;padding:4px 6px;font-size:12px}.tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center}</style>
+</head><body><div class="wrap">
+<div class="top"><div><h1>LANrip DB Manager <span class="mu">v{{ version }}</span></h1><span class="mu">/data/db/lanrip.db</span></div>
+<div class="tabs"><a href="/" class="btn bo bsm">Dashboard</a><a href="/db" class="btn bp bsm">DB Manager</a><a href="/db/download" class="btn bo bsm">Download .db</a></div></div>
+{% if msg %}<div class="card" style="border-color:#38bdf8;padding:8px 12px">{{ msg }}</div>{% endif %}
+<div class="card"><div class="ch"><div class="tabs">{% for t in tables %}<a href="/db?table={{ t }}" class="btn {{ 'bp' if t == table else 'bo' }} bsm">{{ t }}</a>{% endfor %}</div>
+<div class="tabs"><form class="inl" method="post" action="/db?table=history"><input type="hidden" name="act" value="clear_bad"><button type="submit" class="btn bo bsm">Clear Non-Completed</button></form>
+<form class="inl" method="post" action="/db?table={{ table }}"><input type="hidden" name="act" value="vacuum"><button type="submit" class="btn bo bsm">VACUUM</button></form></div></div>
+<div class="sc" style="max-height:460px"><table><thead><tr>{% for c in columns %}<th>{{ c }}</th>{% endfor %}<th>Actions</th></tr></thead><tbody>
+{% for r in rows %}<tr><form method="post" action="/db?table={{ table }}"><input type="hidden" name="rowid" value="{{ r['id'] }}">
+{% for c in columns %}{% if c == 'id' %}<td><strong>{{ r[c] }}</strong></td>{% else %}<td><input class="db-in" type="text" name="col_{{ c }}" value="{{ r[c] if r[c] is not none else '' }}"></td>{% endif %}{% endfor %}
+<td style="white-space:nowrap"><button type="submit" name="act" value="save_row" class="btn bs bsm">Save</button>
+<button type="submit" name="act" value="delete_row" class="btn bdg bsm" onclick="return confirm('Delete row #{{ r['id'] }}?')">Del</button></td></form></tr>{% endfor %}
+</tbody></table></div></div>
+<div class="card"><div class="ch"><span>SQL Console</span></div><form method="post" action="/db?table={{ table }}"><input type="hidden" name="act" value="run_sql">
+<div class="fg" style="grid-template-columns:1fr auto;align-items:end"><div><input type="text" name="sql_query" value="{{ sql_query }}" placeholder="SELECT * FROM history ORDER BY id DESC LIMIT 20;" required></div>
+<button type="submit" class="btn bp">Run SQL</button></div></form>
+{% if sql_cols %}<div class="sc" style="margin-top:8px"><table><thead><tr>{% for c in sql_cols %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+<tbody>{% for r in sql_rows %}<tr>{% for c in sql_cols %}<td>{{ r[c] }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>{% endif %}
+</div></div></body></html>

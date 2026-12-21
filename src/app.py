@@ -1,6 +1,6 @@
 import os
 from datetime import datetime
-from flask import Flask, render_template, request, redirect, url_for, jsonify
+from flask import Flask, render_template, request, redirect, url_for, send_file, jsonify
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
@@ -82,8 +82,10 @@ def index():
         if job.next_run_time:
             next_runs[job.id] = job.next_run_time.strftime("%Y-%m-%d %a %I:%M %p")
 
+    subfolders = sorted([d for d in os.listdir("/data/recordings") if os.path.isdir(os.path.join("/data/recordings", d))]) if os.path.isdir("/data/recordings") else []
     return render_template(
         "index.html",
+        subfolders=subfolders,
         version=get_version(),
         streams=streams,
         schedules=schedules,
@@ -162,14 +164,13 @@ def delete_schedule(schedule_id):
 
 @app.route("/rip/now", methods=["POST"])
 def rip_now():
-    custom_url = request.form.get("custom_url", "").strip()
-    sel_id = request.form.get("stream_id", "").strip()
+    url = request.form.get("stream_url", "").strip()
     delete_cue = bool(request.form.get("delete_cue"))
+    add_stamp = bool(request.form.get("add_stamp"))
     duration_minutes = int(request.form.get("duration_minutes", 4))
-    pattern = request.form.get("filename_pattern", "CtD_Test").strip() or "CtD_Test"
+    pattern = request.form.get("filename_pattern", "LANrip").strip() or "LANrip"
     subfolder = request.form.get("subfolder", "").strip()
-    stream_id = int(sel_id) if (not custom_url and sel_id.isdigit()) else None
-    url = custom_url
+    stream_id = None
     with get_conn() as conn:
         if url:
             row = conn.execute("SELECT id FROM streams WHERE url = ?", (url,)).fetchone()
@@ -177,28 +178,72 @@ def rip_now():
                 stream_id = row["id"]
             else:
                 now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                cur = conn.execute(
-                    "INSERT INTO streams (name, url, notes, created_at) VALUES (?, ?, ?, ?)",
-                    (pattern, url, "Added via Quick Rip", now),
-                )
+                cur = conn.execute("INSERT INTO streams (name, url, notes, created_at) VALUES (?, ?, ?, ?)", (pattern, url, "Added via Quick Rip", now))
                 stream_id = cur.lastrowid
     if stream_id:
-        start_rip(stream_id=stream_id, schedule_type="weekly", pattern=pattern, duration_minutes=duration_minutes, subfolder=subfolder, delete_cue=delete_cue)
+        start_rip(stream_id=stream_id, schedule_type=("weekly" if add_stamp else "once"), pattern=pattern, duration_minutes=duration_minutes, subfolder=subfolder, delete_cue=delete_cue)
     return redirect(url_for("index"))
-
 
 @app.route("/cue/cleanup", methods=["POST"])
 def cue_cleanup():
     n = sum(1 for r, _, fs in os.walk("/data/recordings") for f in fs if f.lower().endswith(".cue") and not os.remove(os.path.join(r, f)))
-    flash(f"Removed {n} .cue file(s).")
-    return redirect(url_for("index"))
-
+    return redirect(url_for("index", cue_cleaned=n))
 
 @app.route("/rip/stop/<int:history_id>", methods=["POST"])
 def rip_stop(history_id):
     stop_rip(history_id)
     return redirect(url_for("index"))
 
+@app.route("/db", methods=["GET", "POST"])
+def db_manager():
+    tables = ["streams", "schedules", "history"]
+    table = request.values.get("table", "history")
+    if table not in tables:
+        table = "history"
+    msg = request.args.get("msg", "")
+    sql_query = request.form.get("sql_query", "").strip()
+    sql_cols, sql_rows = [], []
+    with get_conn() as conn:
+        if request.method == "POST":
+            act = request.form.get("act", "")
+            if act == "save_row":
+                rowid = request.form.get("rowid")
+                cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall() if r["name"] != "id"]
+                vals = [request.form.get(f"col_{c}", "") for c in cols]
+                conn.execute(f"UPDATE {table} SET {', '.join(f'{c} = ?' for c in cols)} WHERE id = ?", (*vals, rowid))
+                conn.commit()
+                return redirect(url_for("db_manager", table=table, msg=f"Updated {table} row #{rowid}"))
+            elif act == "delete_row":
+                rowid = request.form.get("rowid")
+                conn.execute(f"DELETE FROM {table} WHERE id = ?", (rowid,))
+                conn.commit()
+                return redirect(url_for("db_manager", table=table, msg=f"Deleted {table} row #{rowid}"))
+            elif act == "clear_bad":
+                cur = conn.execute("DELETE FROM history WHERE status != 'Completed'")
+                conn.commit()
+                return redirect(url_for("db_manager", table="history", msg=f"Removed {cur.rowcount} non-completed row(s)"))
+            elif act == "vacuum":
+                conn.execute("VACUUM")
+                return redirect(url_for("db_manager", table=table, msg="VACUUM completed"))
+            elif act == "run_sql" and sql_query:
+                try:
+                    cur = conn.execute(sql_query)
+                    if cur.description:
+                        sql_cols = [d[0] for d in cur.description]
+                        sql_rows = cur.fetchall()
+                        msg = f"Returned {len(sql_rows)} row(s)"
+                    else:
+                        conn.commit()
+                        msg = f"Executed OK ({cur.rowcount} row(s) affected)"
+                except Exception as exc:
+                    msg = f"SQL Error: {exc}"
+        columns = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+        rows = conn.execute(f"SELECT * FROM {table} ORDER BY id DESC LIMIT 200").fetchall()
+    return render_template("db.html", version=get_version(), tables=tables, table=table, columns=columns, rows=rows, msg=msg, sql_query=sql_query, sql_cols=sql_cols, sql_rows=sql_rows)
+
+@app.route("/db/download")
+def db_download():
+    return send_file("/data/db/lanrip.db", as_attachment=True, download_name="lanrip.db")
 
 if __name__ == "__main__":
     init_db()
