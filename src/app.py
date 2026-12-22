@@ -242,7 +242,18 @@ def db_manager():
                     msg = f"SQL Error: {exc}"
         columns = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
         rows = conn.execute(f"SELECT * FROM {table} ORDER BY id DESC LIMIT 200").fetchall()
-    return render_template("db.html", version=get_version(), tables=tables, table=table, columns=columns, rows=rows, msg=msg, sql_query=sql_query, sql_cols=sql_cols, sql_rows=sql_rows)
+    bdir = os.path.join(os.path.dirname(DB_PATH), "backups")
+    backups = []
+    if os.path.isdir(bdir):
+        for fn in sorted(os.listdir(bdir), reverse=True):
+            if fn.endswith(".db.gz"):
+                kb = max(1, os.path.getsize(os.path.join(bdir, fn)) // 1024)
+                backups.append({"name": fn, "kb": kb})
+    return render_template(
+        "db.html", version=get_version(), tables=tables, table=table,
+        columns=columns, rows=rows, msg=msg, sql_query=sql_query,
+        sql_cols=sql_cols, sql_rows=sql_rows, backups=backups
+    )
 
 @app.route("/db/download")
 def db_download():
@@ -272,6 +283,35 @@ def db_backup_wipe():
         conn.execute("VACUUM")
     sync_scheduler()
     return send_file(gz_bak, as_attachment=True, download_name=os.path.basename(gz_bak), mimetype="application/gzip")
+
+
+@app.route("/db/restore", methods=["POST"])
+def db_restore():
+    fn = os.path.basename(request.form.get("backup_file", "").strip())
+    if not fn.endswith(".db.gz"):
+        return redirect(url_for("db_manager", msg="Invalid backup file"))
+    bdir = os.path.join(os.path.dirname(DB_PATH), "backups")
+    gz_path = os.path.join(bdir, fn)
+    if not os.path.isfile(gz_path):
+        return redirect(url_for("db_manager", msg="Backup file not found"))
+    tmp_db = os.path.join(bdir, f".restore_{os.getpid()}.db")
+    try:
+        with gzip.open(gz_path, "rb") as f_in, open(tmp_db, "wb") as f_out:
+            shutil.copyfileobj(f_in, f_out)
+        with sqlite3.connect(tmp_db) as src:
+            chk = src.execute("PRAGMA integrity_check").fetchone()
+            if not chk or chk[0] != "ok":
+                return redirect(url_for("db_manager", msg="Backup failed integrity check"))
+            with sqlite3.connect(DB_PATH) as dst:
+                src.backup(dst)
+        init_db()
+        sync_scheduler()
+        return redirect(url_for("db_manager", msg=f"Restored {fn}"))
+    except Exception as exc:
+        return redirect(url_for("db_manager", msg=f"Restore failed: {exc}"))
+    finally:
+        if os.path.exists(tmp_db):
+            os.remove(tmp_db)
 
 if __name__ == "__main__":
     init_db()
