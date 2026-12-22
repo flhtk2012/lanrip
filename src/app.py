@@ -118,11 +118,12 @@ def files_clip():
         return jsonify({"ok": False, "error": "End must be after start"}), 400
     artist, title = (d.get("artist") or "").strip(), (d.get("title") or "").strip()
     album, year = (d.get("album") or "CtD").strip(), (d.get("date") or "").strip()
-    sub = safe_name(d.get("subfolder") or "clips")
+    clean = lambda s: "".join(c if (c.isalnum() or c in " _-.") else "_" for c in s).strip(" .") or "clip"
+    sub = clean(d.get("subfolder") or "clips")
     out_dir = os.path.join("/data/recordings", sub)
     os.makedirs(out_dir, exist_ok=True)
     raw_name = f"{artist} - {title}" if (artist and title) else (title or f"clip_{int(st)}_{int(en)}")
-    out_path = os.path.join(out_dir, f"{safe_name(raw_name)}.mp3")
+    out_path = os.path.join(out_dir, f"{clean(raw_name)}.mp3")
     cmd = ["ffmpeg", "-y", "-ss", f"{st:.2f}", "-to", f"{en:.2f}", "-i", src, "-c", "copy", "-id3v2_version", "3"]
     for k, v in [("artist", artist), ("title", title), ("album", album), ("date", year)]:
         if v:
@@ -422,3 +423,14 @@ if __name__ == "__main__":
     scheduler.start()
     sync_scheduler()
     app.run(host="0.0.0.0", port=8088, debug=False)
+
+@app.route("/files/delete", methods=["POST"])
+def files_delete():
+    d = request.get_json(force=True)
+    full = _safe_rec_path(d.get("path", ""))
+    if not full or not os.path.isfile(full):
+        return jsonify({"ok": False, "error": "Not found"}), 404
+    os.remove(full)
+    with get_conn() as conn:
+        conn.execute("DELETE FROM history WHERE output_file = ?", (full,))
+    return jsonify({"ok": True})
