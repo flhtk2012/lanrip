@@ -5,8 +5,8 @@ ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
     acl bash ca-certificates curl gosu python3 python3-apscheduler \
     python3-flask ffmpeg python3-pip streamripper tzdata unzip \
-    && ARCH="$(uname -m)" \
-    && case "$ARCH" in aarch64|arm64) DARCH="aarch64-unknown-linux-gnu" ;; *) DARCH="x86_64-unknown-linux-gnu" ;; esac \
+    && DARCH="aarch64-unknown-linux-gnu" \
+
     && curl -fsSL "https://github.com/denoland/deno/releases/latest/download/deno-${DARCH}.zip" -o /tmp/deno.zip \
     && unzip -qo /tmp/deno.zip -d /usr/local/bin \
     && chmod 755 /usr/local/bin/deno \

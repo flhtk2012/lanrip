@@ -9,6 +9,8 @@ id -u dockeruser >/dev/null 2>&1 || \
     useradd -o -u "$PUID" -g "$PGID" -m -s /bin/bash dockeruser
 
 mkdir -p /data/recordings /data/config /data/db /data/db/backups
+setfacl -b / 2>/dev/null || true
+setfacl -b -R /usr /lib /etc /var/tmp /tmp /app 2>/dev/null || true
 setfacl -b -R /data/config /data/db /app 2>/dev/null || true
 chown -R "${PUID}:${PGID}" /data/config /data/db /app
 
