@@ -1,7 +1,9 @@
 import gzip
 import shutil
 import sqlite3
+import json
 import os
+import subprocess
 from datetime import datetime
 from flask import Flask, render_template, request, redirect, url_for, send_file, jsonify
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -64,6 +66,54 @@ def api_active():
 @app.route("/health")
 def health():
     return jsonify({"status": "ok", "version": get_version()})
+
+def _safe_rec_path(rel_path):
+    root = os.path.realpath("/data/recordings")
+    full = os.path.realpath(os.path.join(root, (rel_path or "").lstrip("/\\")))
+    return full if (full == root or full.startswith(root + os.sep)) else None
+
+@app.route("/files")
+def files_inspector():
+    root = "/data/recordings"
+    ff, sf, q = request.args.get("folder", "").strip(), request.args.get("status", "all").strip(), request.args.get("q", "").strip().lower()
+    with get_conn() as conn:
+        tracked = {r["output_file"] for r in conn.execute("SELECT output_file FROM history").fetchall()}
+    items, folders, exts, tot_b, untracked = [], set(), {}, 0, 0
+    for rdir, _, fnames in (os.walk(root) if os.path.isdir(root) else []):
+        for fn in fnames:
+            full = os.path.join(rdir, fn)
+            rel = os.path.relpath(full, root).replace("\\", "/")
+            folder = rel.split("/")[0] if "/" in rel else "(root)"
+            folders.add(folder)
+            ext = os.path.splitext(fn)[1].lower() or "(none)"
+            exts[ext] = exts.get(ext, 0) + 1
+            st = os.stat(full)
+            in_db = full in tracked
+            tot_b += st.st_size
+            untracked += 0 if in_db else 1
+            if (ff and folder != ff) or (sf == "untracked" and in_db) or (sf == "tracked" and not in_db) or (q and q not in rel.lower()):
+                continue
+            items.append({"rel": rel, "folder": folder, "ext": ext, "size_mb": round(st.st_size / 1048576, 2), "mtime_str": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"), "in_db": in_db})
+    items.sort(key=lambda x: x["rel"], reverse=True)
+    return render_template("files.html", version=get_version(), items=items, folders=sorted(folders), ext_counts=sorted(exts.items()), folder_filter=ff, status_filter=sf, q=request.args.get("q", "").strip(), total_files=sum(exts.values()), total_gb=round(tot_b / (1024 ** 3), 2), untracked_count=untracked)
+
+@app.route("/files/download")
+def files_download():
+    full = _safe_rec_path(request.args.get("path", ""))
+    return send_file(full, as_attachment=True, download_name=os.path.basename(full), conditional=True) if full and os.path.isfile(full) else ("Not found", 404)
+
+@app.route("/files/probe")
+def files_probe():
+    rel = request.args.get("path", "")
+    full = _safe_rec_path(rel)
+    if not full or not os.path.isfile(full):
+        return jsonify({"ok": False, "error": "Not found"}), 404
+    out = subprocess.check_output(["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", full], stderr=subprocess.STDOUT, timeout=10)
+    data = json.loads(out.decode("utf-8", errors="replace"))
+    fmt, a0 = data.get("format", {}), next((s for s in data.get("streams", []) if s.get("codec_type") == "audio"), {})
+    dur = float(fmt.get("duration") or 0)
+    h, rem = divmod(int(dur), 3600); m, s = divmod(rem, 60)
+    return jsonify({"ok": True, "path": rel, "duration": f"{h:02d}:{m:02d}:{s:02d}", "codec": a0.get("codec_name", "-"), "sample_rate": a0.get("sample_rate", "-"), "bitrate_kbps": int(fmt.get("bit_rate") or a0.get("bit_rate") or 0) // 1000, "tags": fmt.get("tags", {})})
 
 
 @app.route("/")

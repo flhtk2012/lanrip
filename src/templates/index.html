@@ -5,7 +5,7 @@
 <title>LANrip v{{ version }}</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
 <body><div class="wrap">
-<div class="top"><div><h1>LANrip v{{ version }}</h1><span class="mu">Time: {{ now_str }} | dockeruser (1000:100)</span></div><div style="display:flex;gap:8px;align-items:center"><a href="/" class="btn bp bsm">Dashboard</a><a href="/db" class="btn bo bsm">DB Manager</a><a href="/" class="btn bo bsm">Refresh</a></div></div>{% if request.args.get('cue_cleaned') is not none %}<div class="card" style="border-color:#22c55e;color:#86efac;padding:8px 12px">Removed {{ request.args.get('cue_cleaned') }} .cue file(s).</div>{% endif %}
+<div class="top"><div><h1>LANrip v{{ version }}</h1><span class="mu">Time: {{ now_str }} | dockeruser (1000:100)</span></div><div style="display:flex;gap:8px;align-items:center"><a href="/" class="btn bp bsm">Dashboard</a><a href="/files" class="btn bo bsm">Files</a><a href="/db" class="btn bo bsm">DB Manager</a><a href="/" class="btn bo bsm">Refresh</a></div></div>{% if request.args.get('cue_cleaned') is not none %}<div class="card" style="border-color:#22c55e;color:#86efac;padding:8px 12px">Removed {{ request.args.get('cue_cleaned') }} .cue file(s).</div>{% endif %}
 {% if active %}
 <div class="card" style="border-left:3px solid var(--ok)"><div class="ch"><span>Active Recordings ({{ active|length }})</span></div>
 <table><thead><tr><th>Stream</th><th>File</th><th>Started</th><th>Target</th><th>Size</th><th></th></tr></thead><tbody>
