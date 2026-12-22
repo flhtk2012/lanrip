@@ -1,9 +1,19 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>LANrip Files v{{ version }}</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-<style>.pill{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;background:#0f172a;border:1px solid var(--bd)}.okp{border-color:#16a34a;color:#86efac}.wrnp{border-color:#d97706;color:#fcd34d}</style>
+<style>.pill{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;background:#0f172a;border:1px solid var(--bd)}.okp{border-color:#16a34a;color:#86efac}.wrnp{border-color:#d97706;color:#fcd34d}.deck{border-color:#0284c7;background:#0f172a}</style>
 </head><body><div class="wrap">
-<div class="top"><div><h1>LANrip Files <span class="mu">v{{ version }}</span></h1><span class="mu">/data/recordings ({{ total_files }} files, {{ total_gb }} GB, {{ untracked_count }} untracked)</span></div>
+<div class="top"><div><h1>LANrip Files &amp; Clip Studio <span class="mu">v{{ version }}</span></h1><span class="mu">/data/recordings ({{ total_files }} files, {{ total_gb }} GB, {{ untracked_count }} untracked)</span></div>
 <div style="display:flex;gap:8px"><a href="/" class="btn bo bsm">Dashboard</a><a href="/files" class="btn bp bsm">Files</a><a href="/db" class="btn bo bsm">DB Manager</a></div></div>
+<div id="deck" class="card deck" style="display:none"><div class="ch"><span id="dTitle">Audio Player</span><span id="dTime" class="mu">00:00:00.0</span></div>
+<audio id="aud" controls style="width:100%;height:34px;margin-bottom:6px"></audio>
+<div class="srow"><button type="button" class="btn bs bsm" onclick="aud.currentTime=Math.max(0,aud.currentTime-10)">-10s</button>
+<button type="button" class="btn bs bsm" onclick="aud.currentTime+=10">+10s</button>
+<button type="button" class="btn bo bsm" onclick="aud.playbackRate=(aud.playbackRate==1?1.25:aud.playbackRate==1.25?1.5:1);this.textContent=aud.playbackRate+'x'">1x</button>
+<button type="button" class="btn bp bsm" onclick="markIn()">[ Set Start</button>
+<button type="button" class="btn bp bsm" onclick="markOut()">] Set End</button>
+<span id="clipSpan" class="mu">Start: 0.0s | End: 0.0s</span></div>
+<div class="fg g4"><input id="cArtist" placeholder="Artist"><input id="cTitle" placeholder="Song Title"><input id="cAlbum" value="CtD" placeholder="Album"><input id="cSub" value="clips" placeholder="Subfolder"></div>
+<div style="display:flex;gap:8px;align-items:center"><button type="button" class="btn bp bsm" onclick="exportClip()">Export Lossless Clip</button><button type="button" class="btn bo bsm" onclick="saveTags()">Save Tags to Source</button><span id="dMsg" class="mu"></span></div></div>
 <div class="card"><div class="ch"><span>Filter</span><span class="mu">{% for ext, cnt in ext_counts %}<span class="pill">{{ ext }}: {{ cnt }}</span> {% endfor %}</span></div>
 <form method="get" action="/files" class="srow" style="margin-bottom:0">
 <div style="width:160px"><label>Folder</label><select name="folder"><option value="">All ({{ folders|length }})</option>{% for f in folders %}<option value="{{ f }}" {% if f==folder_filter %}selected{% endif %}>{{ f }}</option>{% endfor %}</select></div>
@@ -11,8 +21,19 @@
 <div style="flex:1"><label>Search</label><input type="text" name="q" value="{{ q }}" placeholder="Filter path..."></div>
 <button type="submit" class="btn bp">Filter</button><a href="/files" class="btn bo" style="line-height:18px">Reset</a></form></div>
 <div id="pBox" class="card" style="display:none;border-color:#38bdf8"><div class="ch"><span id="pT">Metadata</span><button type="button" class="btn bo bsm" onclick="pBox.style.display='none'">Close</button></div><pre id="pO" style="margin:0;font-size:11.5px;white-space:pre-wrap"></pre></div>
-<div class="card"><div class="ch"><span>Files ({{ items|length }})</span></div><div class="sc" style="max-height:560px"><table><thead><tr><th>Folder</th><th>Path</th><th>Ext</th><th>Size</th><th>Modified</th><th>DB</th><th>Actions</th></tr></thead><tbody>
-{% for it in items %}<tr><td><span class="pill">{{ it.folder }}</span></td><td><code>{{ it.rel }}</code></td><td>{{ it.ext }}</td><td>{{ it.size_mb }} MB</td><td class="mu">{{ it.mtime_str }}</td><td>{% if it.in_db %}<span class="pill okp">In DB</span>{% else %}<span class="pill wrnp">Untracked</span>{% endif %}</td><td style="white-space:nowrap"><button type="button" class="btn bs bsm" onclick="prb('{{ it.rel|e }}')">Probe</button> <a class="btn bo bsm" href="/files/download?path={{ it.rel|urlencode }}">DL</a></td></tr>{% endfor %}
+<div class="card"><div class="ch"><span>Files ({{ items|length }})</span></div><div class="sc" style="max-height:540px"><table><thead><tr><th>Folder</th><th>Path</th><th>Ext</th><th>Size</th><th>Modified</th><th>DB</th><th>Actions</th></tr></thead><tbody>
+{% for it in items %}<tr><td><span class="pill">{{ it.folder }}</span></td><td><code>{{ it.rel }}</code></td><td>{{ it.ext }}</td><td>{{ it.size_mb }} MB</td><td class="mu">{{ it.mtime_str }}</td><td>{% if it.in_db %}<span class="pill okp">In DB</span>{% else %}<span class="pill wrnp">Untracked</span>{% endif %}</td><td style="white-space:nowrap">{% if it.ext in ['.mp3','.m4a','.ogg'] %}<button type="button" class="btn bp bsm" onclick="playF('{{ it.rel|e }}')">Play</button> {% endif %}<button type="button" class="btn bs bsm" onclick="prb('{{ it.rel|e }}')">Probe</button> <a class="btn bo bsm" href="/files/download?path={{ it.rel|urlencode }}">DL</a></td></tr>{% endfor %}
 </tbody></table></div></div></div>
-<script>async function prb(p){pBox.style.display='block';pT.textContent='Probing: '+p;pO.textContent='...';const r=await fetch('/files/probe?path='+encodeURIComponent(p));pO.textContent=JSON.stringify(await r.json(),null,2);}</script>
-</body></html>
+<script>
+let cur='',s0=0,s1=0;
+function fmt(t){const h=Math.floor(t/3600),m=Math.floor((t%3600)/60),s=(t%60).toFixed(1).padStart(4,'0');return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+s;}
+function upd(){clipSpan.textContent='Start: '+fmt(s0)+' | End: '+fmt(s1)+' ('+Math.max(0,s1-s0).toFixed(1)+'s)';}
+function markIn(){s0=aud.currentTime;if(s1<s0)s1=s0;upd();}
+function markOut(){s1=aud.currentTime;upd();}
+aud.ontimeupdate=()=>{dTime.textContent=fmt(aud.currentTime);};
+document.addEventListener('keydown',e=>{if(['INPUT','SELECT'].includes(e.target.tagName)||!cur)return;if(e.key==='[')markIn();if(e.key===']')markOut();});
+async function playF(p){cur=p;s0=0;s1=0;upd();deck.style.display='block';dTitle.textContent='Loaded: '+p;dMsg.textContent='';aud.src='/files/stream?path='+encodeURIComponent(p);aud.play();const r=await fetch('/files/probe?path='+encodeURIComponent(p));const d=await r.json();if(d.tags){cArtist.value=d.tags.artist||d.tags.ARTIST||'';cTitle.value=d.tags.title||d.tags.TITLE||'';cAlbum.value=d.tags.album||d.tags.ALBUM||'CtD';}}
+async function prb(p){pBox.style.display='block';pT.textContent='Probing: '+p;pO.textContent='...';const r=await fetch('/files/probe?path='+encodeURIComponent(p));pO.textContent=JSON.stringify(await r.json(),null,2);}
+async function exportClip(){dMsg.textContent='Exporting...';const r=await fetch('/files/clip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:cur,start_sec:s0,end_sec:s1,artist:cArtist.value,title:cTitle.value,album:cAlbum.value,subfolder:cSub.value})});const d=await r.json();dMsg.textContent=d.ok?'Saved: '+d.rel:'Error: '+d.error;}
+async function saveTags(){dMsg.textContent='Saving tags...';const r=await fetch('/files/tag',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:cur,artist:cArtist.value,title:cTitle.value,album:cAlbum.value})});const d=await r.json();dMsg.textContent=d.ok?'Tags updated!':'Error: '+d.error;}
+</script></body></html>

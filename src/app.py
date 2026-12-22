@@ -102,6 +102,60 @@ def files_download():
     full = _safe_rec_path(request.args.get("path", ""))
     return send_file(full, as_attachment=True, download_name=os.path.basename(full), conditional=True) if full and os.path.isfile(full) else ("Not found", 404)
 
+@app.route("/files/stream")
+def files_stream():
+    full = _safe_rec_path(request.args.get("path", ""))
+    return send_file(full, as_attachment=False, conditional=True) if full and os.path.isfile(full) else ("Not found", 404)
+
+@app.route("/files/clip", methods=["POST"])
+def files_clip():
+    d = request.get_json(force=True)
+    src = _safe_rec_path(d.get("path", ""))
+    if not src or not os.path.isfile(src):
+        return jsonify({"ok": False, "error": "Source not found"}), 404
+    st, en = float(d.get("start_sec", 0)), float(d.get("end_sec", 0))
+    if en <= st:
+        return jsonify({"ok": False, "error": "End must be after start"}), 400
+    artist, title = (d.get("artist") or "").strip(), (d.get("title") or "").strip()
+    album, year = (d.get("album") or "CtD").strip(), (d.get("date") or "").strip()
+    sub = safe_name(d.get("subfolder") or "clips")
+    out_dir = os.path.join("/data/recordings", sub)
+    os.makedirs(out_dir, exist_ok=True)
+    raw_name = f"{artist} - {title}" if (artist and title) else (title or f"clip_{int(st)}_{int(en)}")
+    out_path = os.path.join(out_dir, f"{safe_name(raw_name)}.mp3")
+    cmd = ["ffmpeg", "-y", "-ss", f"{st:.2f}", "-to", f"{en:.2f}", "-i", src, "-c", "copy", "-id3v2_version", "3"]
+    for k, v in [("artist", artist), ("title", title), ("album", album), ("date", year)]:
+        if v:
+            cmd += ["-metadata", f"{k}={v}"]
+    cmd.append(out_path)
+    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if p.returncode != 0:
+        return jsonify({"ok": False, "error": p.stdout[-200:]}), 500
+    now_s = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with get_conn() as conn:
+        conn.execute("INSERT INTO history (stream_name, output_file, started_at, finished_at, status, file_size_bytes) VALUES (?, ?, ?, ?, ?, ?)", ("Clip", out_path, now_s, now_s, "Completed", os.path.getsize(out_path)))
+    return jsonify({"ok": True, "rel": os.path.relpath(out_path, "/data/recordings").replace("\\", "/")})
+
+@app.route("/files/tag", methods=["POST"])
+def files_tag():
+    d = request.get_json(force=True)
+    src = _safe_rec_path(d.get("path", ""))
+    if not src or not os.path.isfile(src):
+        return jsonify({"ok": False, "error": "File not found"}), 404
+    tmp = src + ".tagtmp.mp3"
+    cmd = ["ffmpeg", "-y", "-i", src, "-c", "copy", "-map_metadata", "-1", "-id3v2_version", "3"]
+    for k in ("artist", "title", "album", "date", "comment"):
+        v = (d.get(k) or "").strip()
+        if v:
+            cmd += ["-metadata", f"{k}={v}"]
+    cmd.append(tmp)
+    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if p.returncode != 0:
+        if os.path.exists(tmp): os.remove(tmp)
+        return jsonify({"ok": False, "error": p.stdout[-200:]}), 500
+    os.replace(tmp, src)
+    return jsonify({"ok": True})
+
 @app.route("/files/probe")
 def files_probe():
     rel = request.args.get("path", "")
