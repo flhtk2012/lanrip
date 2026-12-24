@@ -119,7 +119,7 @@ def files_clip():
     artist, title = (d.get("artist") or "").strip(), (d.get("title") or "").strip()
     album, year = (d.get("album") or "CtD").strip(), (d.get("date") or "").strip()
     clean = lambda s: "".join(c if (c.isalnum() or c in " _-.") else "_" for c in s).strip(" .") or "clip"
-    sub = clean(d.get("subfolder") or "clips")
+    sub = clean(d.get("subfolder") or "editing_room")
     out_dir = os.path.join("/data/recordings", sub)
     os.makedirs(out_dir, exist_ok=True)
     raw_name = f"{artist} - {title}" if (artist and title) else (title or f"clip_{int(st)}_{int(en)}")
