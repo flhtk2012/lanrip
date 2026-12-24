@@ -8,6 +8,7 @@ services:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-100}
       - TZ=${TZ:-America/New_York}
+      - ACOUSTID_API_KEY=${ACOUSTID_API_KEY:-}
     volumes:
       - ${RECORDINGS_PATH}:/data/recordings
       - ${APP_FOLDER}/config:/data/config

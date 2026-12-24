@@ -1,3 +1,4 @@
+import urllib.request, urllib.parse, uuid
 import gzip
 import shutil
 import sqlite3
@@ -122,19 +123,28 @@ def files_clip():
     sub = clean(d.get("subfolder") or "editing_room")
     out_dir = os.path.join("/data/recordings", sub)
     os.makedirs(out_dir, exist_ok=True)
-    raw_name = f"{artist} - {title}" if (artist and title) else (title or f"clip_{int(st)}_{int(en)}")
-    out_path = os.path.join(out_dir, f"{clean(raw_name)}.mp3")
-    cmd = ["ffmpeg", "-y", "-ss", f"{st:.2f}", "-to", f"{en:.2f}", "-i", src, "-c", "copy", "-id3v2_version", "3"]
-    for k, v in [("artist", artist), ("title", title), ("album", album), ("date", year)]:
+    master = os.path.basename(src)
+    with get_conn() as conn:
+        trk = conn.execute("SELECT COUNT(*) FROM history WHERE stream_name=?", (f"Clip:{master}",)).fetchone()[0] + 1
+    ft = lambda x: f"{int(x//3600):02d}:{int((x%3600)//60):02d}:{x%60:04.1f}"
+    cmt = f"Source: {master} [{ft(st)}-{ft(en)}]"
+    bn = f"{artist} - {title}" if (artist and title) else (title or f"clip_{int(st)}_{int(en)}")
+    out_path = os.path.join(out_dir, f"{trk:02d} - {clean(bn)}.mp3")
+    tmp = out_path + ".cliptmp.mp3"
+    cmd = ["ffmpeg", "-y", "-ss", f"{st:.2f}", "-to", f"{en:.2f}", "-i", src, "-c", "copy", "-map_metadata", "-1", "-id3v2_version", "3"]
+    for k, v in [("track", str(trk)), ("artist", artist), ("title", title), ("album", album), ("date", year), ("comment", cmt)]:
         if v:
             cmd += ["-metadata", f"{k}={v}"]
-    cmd.append(out_path)
-    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    if p.returncode != 0:
-        return jsonify({"ok": False, "error": p.stdout[-200:]}), 500
+    cmd.append(tmp)
+    pr = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if pr.returncode != 0:
+        if os.path.exists(tmp): os.remove(tmp)
+        return jsonify({"ok": False, "error": pr.stdout[-200:]}), 500
+    os.replace(tmp, out_path)
     now_s = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with get_conn() as conn:
-        conn.execute("INSERT INTO history (stream_name, output_file, started_at, finished_at, status, file_size_bytes) VALUES (?, ?, ?, ?, ?, ?)", ("Clip", out_path, now_s, now_s, "Completed", os.path.getsize(out_path)))
+        sql = "INSERT INTO history (stream_name, output_file, started_at, finished_at, status, file_size_bytes) VALUES (?, ?, ?, ?, ?, ?)"
+        conn.execute(sql, (f"Clip:{master}", out_path, now_s, now_s, "Completed", os.path.getsize(out_path)))
     return jsonify({"ok": True, "rel": os.path.relpath(out_path, "/data/recordings").replace("\\", "/")})
 
 @app.route("/files/tag", methods=["POST"])
@@ -418,11 +428,43 @@ def db_restore():
         if os.path.exists(tmp_db):
             os.remove(tmp_db)
 
-if __name__ == "__main__":
-    init_db()
-    scheduler.start()
-    sync_scheduler()
-    app.run(host="0.0.0.0", port=8088, debug=False)
+
+@app.route("/files/identify", methods=["POST"])
+def files_identify():
+    api_key = os.environ.get("ACOUSTID_API_KEY", "").strip()
+    if not api_key:
+        return jsonify({"ok": False, "error": "ACOUSTID_API_KEY not set in stack env"}), 400
+    d = request.get_json(force=True)
+    src = _safe_rec_path(d.get("path", ""))
+    if not src or not os.path.isfile(src):
+        return jsonify({"ok": False, "error": "File not found"}), 404
+    st = max(0.0, float(d.get("start_sec", 0)))
+    tmp = f"/tmp/id_{uuid.uuid4().hex}.mp3"
+    try:
+        subprocess.run(["ffmpeg", "-y", "-ss", f"{st:.2f}", "-t", "20", "-i", src, "-c", "copy", tmp],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=15)
+        fp_out = subprocess.check_output(["fpcalc", "-json", tmp], stderr=subprocess.DEVNULL, timeout=15)
+        fp = json.loads(fp_out.decode("utf-8", errors="replace"))
+        q = urllib.parse.urlencode({"client": api_key, "meta": "recordings+releasegroups",
+                                    "duration": int(round(fp["duration"])), "fingerprint": fp["fingerprint"]}).encode()
+        req = urllib.request.Request("https://acoustid.org", data=q)
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            res = json.loads(resp.read().decode("utf-8", errors="replace"))
+        hits = res.get("results") or []
+        if not hits or not hits[0].get("recordings"):
+            return jsonify({"ok": False, "error": "No AcoustID match found"})
+        best = hits[0]
+        rec = best["recordings"][0]
+        arts = ", ".join(a.get("name", "") for a in (rec.get("artists") or []) if a.get("name"))
+        rgs = rec.get("releasegroups") or []
+        alb = rgs[0].get("title", "") if rgs else ""
+        return jsonify({"ok": True, "score": round(best.get("score", 0) * 100),
+                        "artist": arts, "title": rec.get("title", ""), "album": alb})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)[:180]}), 500
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 @app.route("/files/delete", methods=["POST"])
 def files_delete():
@@ -432,5 +474,11 @@ def files_delete():
         return jsonify({"ok": False, "error": "Not found"}), 404
     os.remove(full)
     with get_conn() as conn:
-        conn.execute("DELETE FROM history WHERE output_file = ?", (full,))
+        conn.execute("DELETE FROM history WHERE output_file=? OR output_file LIKE ?", (full, f"%/{os.path.basename(full)}"))
     return jsonify({"ok": True})
+
+if __name__ == "__main__":
+    init_db()
+    scheduler.start()
+    sync_scheduler()
+    app.run(host="0.0.0.0", port=8088, debug=False)
