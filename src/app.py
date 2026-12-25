@@ -1,3 +1,4 @@
+import asyncio
 import urllib.request, urllib.parse, uuid
 import gzip
 import shutil
@@ -431,9 +432,6 @@ def db_restore():
 
 @app.route("/files/identify", methods=["POST"])
 def files_identify():
-    api_key = os.environ.get("ACOUSTID_API_KEY", "").strip()
-    if not api_key:
-        return jsonify({"ok": False, "error": "ACOUSTID_API_KEY not set in stack env"}), 400
     d = request.get_json(force=True)
     src = _safe_rec_path(d.get("path", ""))
     if not src or not os.path.isfile(src):
@@ -441,30 +439,20 @@ def files_identify():
     st = max(0.0, float(d.get("start_sec", 0)))
     tmp = f"/tmp/id_{uuid.uuid4().hex}.wav"
     try:
-        subprocess.run(["ffmpeg", "-y", "-ss", f"{st:.2f}", "-t", "40", "-i", src, "-vn", "-ac", "1", "-ar", "16000", tmp],
+        subprocess.run(["ffmpeg", "-y", "-ss", f"{st:.2f}", "-t", "15", "-i", src, "-vn", "-ac", "1", "-ar", "16000", tmp],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=15)
-        fp_res = subprocess.run(["fpcalc", "-json", tmp], capture_output=True, text=True, timeout=15)
-        if not fp_res.stdout.strip():
-            raise RuntimeError(fp_res.stderr.strip() or "fpcalc produced no output")
-        fp = json.loads(fp_res.stdout)
-        q = urllib.parse.urlencode({"client": api_key, "meta": "recordings+releasegroups",
-                                    "duration": int(round(fp["duration"])), "fingerprint": fp["fingerprint"]}).encode()
-        req = urllib.request.Request("https://api.acoustid.org/v2/lookup", data=q, headers={"User-Agent": "LANrip/1.5.1 (https://github.com)"})
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            res = json.loads(resp.read().decode("utf-8", errors="replace"))
-        hits = res.get("results") or []
-        if not hits or not hits[0].get("recordings"):
-            return jsonify({"ok": False, "error": "No AcoustID match found"})
-        best = hits[0]
-        rec = best["recordings"][0]
-        arts = ", ".join(a.get("name", "") for a in (rec.get("artists") or []) if a.get("name"))
-        rgs = rec.get("releasegroups") or []
-        alb = rgs[0].get("title", "") if rgs else ""
-        return jsonify({"ok": True, "score": round(best.get("score", 0) * 100),
-                        "artist": arts, "title": rec.get("title", ""), "album": alb})
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", errors="replace")
-        return jsonify({"ok": False, "error": f"HTTP {e.code}: {body[:200]}"}), 400
+        from shazamio import Shazam
+        res = asyncio.run(Shazam().recognize(tmp))
+        trk = (res or {}).get("track") or {}
+        if not trk.get("title"):
+            return jsonify({"ok": False, "error": "No Shazam match found"})
+        alb = ""
+        for sec in trk.get("sections") or []:
+            for m in sec.get("metadata") or []:
+                if m.get("title") == "Album" and m.get("text"):
+                    alb = m["text"]
+                    break
+        return jsonify({"ok": True, "score": 100, "artist": trk.get("subtitle", ""), "title": trk.get("title", ""), "album": alb})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)[:180]}), 500
     finally:

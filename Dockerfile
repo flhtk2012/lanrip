@@ -4,17 +4,17 @@ ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     acl bash ca-certificates curl gosu python3 python3-apscheduler \
-    python3-flask ffmpeg libchromaprint-tools python3-pip streamripper tzdata unzip \
+    python3-flask ffmpeg python3-pip streamripper tzdata unzip \
     && DARCH="aarch64-unknown-linux-gnu" \
 
     && curl -fsSL "https://github.com/denoland/deno/releases/latest/download/deno-${DARCH}.zip" -o /tmp/deno.zip \
     && unzip -qo /tmp/deno.zip -d /usr/local/bin \
     && chmod 755 /usr/local/bin/deno \
-    && pip3 install --no-cache-dir --break-system-packages -U "yt-dlp[default]" \
+    && pip3 install --no-cache-dir --break-system-packages -U "yt-dlp[default]" shazamio \
     && apt-get purge -y --auto-remove python3-pip unzip \
     && rm -rf /var/lib/apt/lists/* /root/.cache /tmp/* \
-    && fpcalc -version && deno --version && yt-dlp --version \
-    && python3 -c "import flask, apscheduler, sqlite3; print('Deps OK')"
+    && deno --version && yt-dlp --version \
+    && python3 -c "import flask, apscheduler, sqlite3, shazamio; print('Deps OK')"
 
 WORKDIR /app
 COPY VERSION /app/VERSION
