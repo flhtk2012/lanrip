@@ -439,15 +439,17 @@ def files_identify():
     if not src or not os.path.isfile(src):
         return jsonify({"ok": False, "error": "File not found"}), 404
     st = max(0.0, float(d.get("start_sec", 0)))
-    tmp = f"/tmp/id_{uuid.uuid4().hex}.mp3"
+    tmp = f"/tmp/id_{uuid.uuid4().hex}.wav"
     try:
-        subprocess.run(["ffmpeg", "-y", "-ss", f"{st:.2f}", "-t", "20", "-i", src, "-c", "copy", tmp],
+        subprocess.run(["ffmpeg", "-y", "-ss", f"{st:.2f}", "-t", "40", "-i", src, "-vn", "-ac", "1", "-ar", "16000", tmp],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=15)
-        fp_out = subprocess.check_output(["fpcalc", "-json", tmp], stderr=subprocess.DEVNULL, timeout=15)
-        fp = json.loads(fp_out.decode("utf-8", errors="replace"))
+        fp_res = subprocess.run(["fpcalc", "-json", tmp], capture_output=True, text=True, timeout=15)
+        if not fp_res.stdout.strip():
+            raise RuntimeError(fp_res.stderr.strip() or "fpcalc produced no output")
+        fp = json.loads(fp_res.stdout)
         q = urllib.parse.urlencode({"client": api_key, "meta": "recordings+releasegroups",
                                     "duration": int(round(fp["duration"])), "fingerprint": fp["fingerprint"]}).encode()
-        req = urllib.request.Request("https://acoustid.org", data=q)
+        req = urllib.request.Request("https://api.acoustid.org/v2/lookup", data=q, headers={"User-Agent": "LANrip/1.5.1 (https://github.com)"})
         with urllib.request.urlopen(req, timeout=12) as resp:
             res = json.loads(resp.read().decode("utf-8", errors="replace"))
         hits = res.get("results") or []
@@ -460,6 +462,9 @@ def files_identify():
         alb = rgs[0].get("title", "") if rgs else ""
         return jsonify({"ok": True, "score": round(best.get("score", 0) * 100),
                         "artist": arts, "title": rec.get("title", ""), "album": alb})
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace")
+        return jsonify({"ok": False, "error": f"HTTP {e.code}: {body[:200]}"}), 400
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)[:180]}), 500
     finally:

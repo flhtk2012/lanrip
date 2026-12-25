@@ -43,7 +43,7 @@ async function playF(p){
  aud.onloadedmetadata=()=>{if(tgt>0){aud.currentTime=tgt;dMsg.textContent='Resumed at '+fmt(tgt);}aud.play().catch(()=>{});};
  aud.src='/files/stream?path='+encodeURIComponent(p);
  const r=await fetch('/files/probe?path='+encodeURIComponent(p));const d=await r.json();
- if(d.tags){cArtist.value=d.tags.artist||d.tags.ARTIST||'';cTitle.value=d.tags.title||d.tags.TITLE||'';cAlbum.value=d.tags.album||d.tags.ALBUM||'CtD';}
+ const isLong=(d.duration_sec||0)>=900;if(d.tags){cArtist.value=isLong?'':(d.tags.artist||d.tags.ARTIST||'');cTitle.value=isLong?'':(d.tags.title||d.tags.TITLE||'');cAlbum.value=d.tags.album||d.tags.ALBUM||'CtD';}
 }
 async function prb(p){pBox.style.display='block';pT.textContent='Probing: '+p;pO.textContent='...';const r=await fetch('/files/probe?path='+encodeURIComponent(p));pO.textContent=JSON.stringify(await r.json(),null,2);}
 async function idSong(){const st=s0>0?s0:aud.currentTime;dMsg.textContent='Identifying at '+fmt(st)+'...';const r=await fetch('/files/identify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:cur,start_sec:st})});const d=await r.json();if(d.ok){if(d.artist)cArtist.value=d.artist;if(d.title)cTitle.value=d.title;if(d.album&&!cAlbum.value)cAlbum.value=d.album;dMsg.textContent='Match ('+d.score+'%): '+d.artist+' - '+d.title;}else{dMsg.textContent='Identify: '+d.error;}}
