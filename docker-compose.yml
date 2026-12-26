@@ -8,6 +8,9 @@ services:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-100}
       - TZ=${TZ:-America/New_York}
+      - SHOW_PREFIX=${SHOW_PREFIX:-SHOW}
+      - SHOW_FOLDER=${SHOW_FOLDER:-shows}
+      - ARCHIVE_FOLDER=${ARCHIVE_FOLDER:-archive}
     volumes:
       - ${RECORDINGS_PATH}:/data/recordings
       - ${APP_FOLDER}/config:/data/config

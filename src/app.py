@@ -97,7 +97,7 @@ def files_inspector():
                 continue
             items.append({"rel": rel, "folder": folder, "ext": ext, "size_mb": round(st.st_size / 1048576, 2), "mtime": st.st_mtime, "mtime_str": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"), "in_db": in_db})
     items.sort(key=lambda x: (x["mtime"], x["rel"]), reverse=True)
-    return render_template("files.html", version=get_version(), items=items, folders=sorted(folders), ext_counts=sorted(exts.items()), folder_filter=ff, status_filter=sf, q=request.args.get("q", "").strip(), total_files=sum(exts.values()), total_gb=round(tot_b / (1024 ** 3), 2), untracked_count=untracked)
+    return render_template("files.html", version=get_version(), items=items, folders=sorted(folders), ext_counts=sorted(exts.items()), folder_filter=ff, status_filter=sf, q=request.args.get("q", "").strip(), total_files=sum(exts.values()), total_gb=round(tot_b / (1024 ** 3), 2), untracked_count=untracked, default_show_folder=os.environ.get("SHOW_FOLDER", "shows"))
 
 @app.route("/files/download")
 def files_download():
@@ -122,7 +122,7 @@ def files_clip():
         return jsonify({"ok": False, "error": "End must be after start"}), 400
     artist, title = (d.get("artist") or "").strip(), (d.get("title") or "").strip()
     album, year = (d.get("album") or "CtD").strip(), (d.get("date") or "").strip()
-    clean = lambda s: "".join(c if (c.isalnum() or c in " _-.") else "_" for c in s).strip(" .") or "clip"
+    clean = lambda s: "".join(c if (c.isalnum() or c in " _-.()") else "_" for c in s).strip(" .") or "clip"
     sub = "editing_room"
     out_dir = os.path.join("/data/recordings", sub)
     os.makedirs(out_dir, exist_ok=True)
@@ -168,7 +168,7 @@ def files_tag():
     tmp = src + ".tagtmp.mp3"
     cmd = ["ffmpeg", "-y", "-i", src, "-c", "copy", "-map_metadata", "-1", "-id3v2_version", "3"]
     for k in ("track", "artist", "title", "album", "date", "comment"):
-        v = (d.get(k) or "").strip() if k in d else existing_tags.get(k, "")
+        v = (d.get(k) or "").strip() if (k in d and (k != "track" or (d.get(k) or "").strip())) else existing_tags.get(k, "")
         if v:
             cmd += ["-metadata", f"{k}={v}"]
     cmd.append(tmp)
@@ -180,7 +180,7 @@ def files_tag():
     new_src = src
     artist, title = (d.get("artist") or "").strip(), (d.get("title") or "").strip()
     if artist or title:
-        clean = lambda s: "".join(c if (c.isalnum() or c in " _-.") else "_" for c in s).strip(" .") or "clip"
+        clean = lambda s: "".join(c if (c.isalnum() or c in " _-.()") else "_" for c in s).strip(" .") or "clip"
         bn = os.path.basename(src)
         stem, ext = os.path.splitext(bn)
         prefix = ""
@@ -572,10 +572,10 @@ def files_archive_show():
     master_name = os.path.basename(src)
     def_ep = _parse_episode_date(master_name)
     clean = lambda s: "".join(c if (c.isalnum() or c in "_-") else "_" for c in s).strip("_")
-    show_dir = clean(d.get("show_folder") or "CtD2") or "CtD2"
+    show_dir = clean(d.get("show_folder") or os.environ.get("SHOW_FOLDER", "shows")) or "CtD2"
     ep_dir = clean(d.get("episode_folder") or def_ep) or def_ep
     tracks_dir = os.path.join("/data/recordings", show_dir, ep_dir)
-    masters_dir = os.path.join("/data/recordings", "masters")
+    masters_dir = os.path.join("/data/recordings", os.environ.get("ARCHIVE_FOLDER", "archive"))
     os.makedirs(tracks_dir, exist_ok=True)
     os.makedirs(masters_dir, exist_ok=True)
 
@@ -628,7 +628,7 @@ def files_archive_show():
         "ok": True,
         "tracks_moved": len(moved_tracks),
         "tracks_dir": f"{show_dir}/{ep_dir}",
-        "archive_rel": f"masters/{master_name}",
+        "archive_rel": f"{os.environ.get('ARCHIVE_FOLDER', 'archive')}/{master_name}",
     })
 
 @app.route("/files/delete", methods=["POST"])
