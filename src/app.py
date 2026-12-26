@@ -179,7 +179,7 @@ def files_probe():
     fmt, a0 = data.get("format", {}), next((s for s in data.get("streams", []) if s.get("codec_type") == "audio"), {})
     dur = float(fmt.get("duration") or 0)
     h, rem = divmod(int(dur), 3600); m, s = divmod(rem, 60)
-    return jsonify({"ok": True, "path": rel, "duration": f"{h:02d}:{m:02d}:{s:02d}", "codec": a0.get("codec_name", "-"), "sample_rate": a0.get("sample_rate", "-"), "bitrate_kbps": int(fmt.get("bit_rate") or a0.get("bit_rate") or 0) // 1000, "tags": fmt.get("tags", {})})
+    return jsonify({"ok": True, "path": rel, "duration": f"{h:02d}:{m:02d}:{s:02d}", "duration_sec": round(dur, 1), "codec": a0.get("codec_name", "-"), "sample_rate": a0.get("sample_rate", "-"), "bitrate_kbps": int(fmt.get("bit_rate") or a0.get("bit_rate") or 0) // 1000, "tags": fmt.get("tags", {})})
 
 
 @app.route("/")
@@ -505,6 +505,104 @@ def files_identify():
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
+
+
+def _parse_episode_date(master_name):
+    stem = os.path.splitext(master_name)[0]
+    parts = stem.split("_")
+    for i in range(len(parts) - 2):
+        y, m, d = parts[i], parts[i + 1], parts[i + 2]
+        if len(y) == 4 and y.isdigit() and len(m) == 2 and m.isdigit() and len(d) == 2 and d.isdigit():
+            return f"{y}_{m}_{d}"
+    return datetime.now().strftime("%Y_%m_%d")
+
+@app.route("/files/stage", methods=["POST"])
+def files_stage():
+    d = request.get_json(force=True)
+    src = _safe_rec_path(d.get("path", ""))
+    if not src or not os.path.isfile(src):
+        return jsonify({"ok": False, "error": "Source file not found"}), 404
+    bn = os.path.basename(src)
+    stage_dir = os.path.join("/data/recordings", "editing_room")
+    os.makedirs(stage_dir, exist_ok=True)
+    dst = os.path.join(stage_dir, bn)
+    if os.path.abspath(src) == os.path.abspath(dst):
+        return jsonify({"ok": False, "error": "Already in editing_room"}), 400
+    if not (os.path.isfile(dst) and os.path.getsize(dst) == os.path.getsize(src)):
+        shutil.copy2(src, dst)
+    rel = os.path.relpath(dst, "/data/recordings").replace("\\", "/")
+    return jsonify({"ok": True, "rel": rel})
+
+@app.route("/files/archive_show", methods=["POST"])
+def files_archive_show():
+    d = request.get_json(force=True)
+    src = _safe_rec_path(d.get("path", ""))
+    if not src or not os.path.isfile(src):
+        return jsonify({"ok": False, "error": "Master file not found"}), 404
+    rel_src = os.path.relpath(src, "/data/recordings").replace("\\", "/")
+    if not rel_src.startswith("editing_room/"):
+        return jsonify({"ok": False, "error": "Load master from editing_room first"}), 400
+    master_name = os.path.basename(src)
+    def_ep = _parse_episode_date(master_name)
+    clean = lambda s: "".join(c if (c.isalnum() or c in "_-") else "_" for c in s).strip("_")
+    show_dir = clean(d.get("show_folder") or "CtD2") or "CtD2"
+    ep_dir = clean(d.get("episode_folder") or def_ep) or def_ep
+    tracks_dir = os.path.join("/data/recordings", show_dir, ep_dir)
+    masters_dir = os.path.join("/data/recordings", "masters")
+    os.makedirs(tracks_dir, exist_ok=True)
+    os.makedirs(masters_dir, exist_ok=True)
+
+    scan_dirs = []
+    for cand in [os.path.dirname(src), os.path.join(os.path.dirname(src), "clips"), "/data/recordings/clips"]:
+        if os.path.isdir(cand) and os.path.abspath(cand) not in [os.path.abspath(x) for x in scan_dirs]:
+            scan_dirs.append(cand)
+
+    moved_tracks = []
+    with get_conn() as conn:
+        db_clips = {
+            os.path.abspath(r["output_file"])
+            for r in conn.execute("SELECT output_file FROM history WHERE stream_name=?", (f"Clip:{master_name}",)).fetchall()
+        }
+        for sdir in scan_dirs:
+            for fn in sorted(os.listdir(sdir)):
+                fp = os.path.join(sdir, fn)
+                if not os.path.isfile(fp) or os.path.abspath(fp) == os.path.abspath(src):
+                    continue
+                if not fn.lower().endswith((".mp3", ".m4a", ".ogg", ".flac", ".wav")):
+                    continue
+                matched = os.path.abspath(fp) in db_clips
+                if not matched:
+                    try:
+                        out = subprocess.check_output(
+                            ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", fp],
+                            stderr=subprocess.DEVNULL, timeout=5
+                        )
+                        tags = (json.loads(out.decode("utf-8", errors="replace")).get("format") or {}).get("tags") or {}
+                        cmt = (tags.get("comment") or tags.get("COMMENT") or "").strip()
+                        if cmt.startswith("Source:") and f"Source: {master_name}" in cmt:
+                            matched = True
+                    except Exception:
+                        pass
+                if matched:
+                    dst_trk = os.path.join(tracks_dir, fn)
+                    shutil.move(fp, dst_trk)
+                    conn.execute("UPDATE history SET output_file=? WHERE output_file=?", (dst_trk, fp))
+                    moved_tracks.append(fn)
+
+        arch_dst = os.path.join(masters_dir, master_name)
+        src_size = os.path.getsize(src)
+        if os.path.isfile(arch_dst) and os.path.getsize(arch_dst) == src_size:
+            os.remove(src)
+        else:
+            shutil.move(src, arch_dst)
+        conn.execute("UPDATE history SET output_file=? WHERE output_file=?", (arch_dst, src))
+
+    return jsonify({
+        "ok": True,
+        "tracks_moved": len(moved_tracks),
+        "tracks_dir": f"{show_dir}/{ep_dir}",
+        "archive_rel": f"masters/{master_name}",
+    })
 
 @app.route("/files/delete", methods=["POST"])
 def files_delete():
