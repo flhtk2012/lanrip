@@ -80,7 +80,7 @@ def files_inspector():
     ff, sf, q = request.args.get("folder", "").strip(), request.args.get("status", "all").strip(), request.args.get("q", "").strip().lower()
     with get_conn() as conn:
         tracked = {r["output_file"] for r in conn.execute("SELECT output_file FROM history").fetchall()}
-    items, folders, exts, tot_b, untracked = [], set(), {}, 0, 0
+    items, folders, exts, tot_b, untracked = [], {"editing_room"}, {}, 0, 0
     for rdir, _, fnames in (os.walk(root) if os.path.isdir(root) else []):
         for fn in fnames:
             full = os.path.join(rdir, fn)
@@ -95,8 +95,8 @@ def files_inspector():
             untracked += 0 if in_db else 1
             if (ff and folder != ff) or (sf == "untracked" and in_db) or (sf == "tracked" and not in_db) or (q and q not in rel.lower()):
                 continue
-            items.append({"rel": rel, "folder": folder, "ext": ext, "size_mb": round(st.st_size / 1048576, 2), "mtime_str": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"), "in_db": in_db})
-    items.sort(key=lambda x: x["rel"], reverse=True)
+            items.append({"rel": rel, "folder": folder, "ext": ext, "size_mb": round(st.st_size / 1048576, 2), "mtime": st.st_mtime, "mtime_str": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"), "in_db": in_db})
+    items.sort(key=lambda x: (x["mtime"], x["rel"]), reverse=True)
     return render_template("files.html", version=get_version(), items=items, folders=sorted(folders), ext_counts=sorted(exts.items()), folder_filter=ff, status_filter=sf, q=request.args.get("q", "").strip(), total_files=sum(exts.values()), total_gb=round(tot_b / (1024 ** 3), 2), untracked_count=untracked)
 
 @app.route("/files/download")
@@ -115,13 +115,15 @@ def files_clip():
     src = _safe_rec_path(d.get("path", ""))
     if not src or not os.path.isfile(src):
         return jsonify({"ok": False, "error": "Source not found"}), 404
+    if not os.path.relpath(src, "/data/recordings").replace("\\", "/").startswith("editing_room/"):
+        return jsonify({"ok": False, "error": "Clipping is restricted to editing_room/ only"}), 403
     st, en = float(d.get("start_sec", 0)), float(d.get("end_sec", 0))
     if en <= st:
         return jsonify({"ok": False, "error": "End must be after start"}), 400
     artist, title = (d.get("artist") or "").strip(), (d.get("title") or "").strip()
     album, year = (d.get("album") or "CtD").strip(), (d.get("date") or "").strip()
     clean = lambda s: "".join(c if (c.isalnum() or c in " _-.") else "_" for c in s).strip(" .") or "clip"
-    sub = clean(d.get("subfolder") or "editing_room")
+    sub = "editing_room"
     out_dir = os.path.join("/data/recordings", sub)
     os.makedirs(out_dir, exist_ok=True)
     master = os.path.basename(src)
@@ -154,6 +156,8 @@ def files_tag():
     src = _safe_rec_path(d.get("path", ""))
     if not src or not os.path.isfile(src):
         return jsonify({"ok": False, "error": "File not found"}), 404
+    if not os.path.relpath(src, "/data/recordings").replace("\\", "/").startswith("editing_room/"):
+        return jsonify({"ok": False, "error": "Tag editing is restricted to editing_room/ only"}), 403
     tmp = src + ".tagtmp.mp3"
     cmd = ["ffmpeg", "-y", "-i", src, "-c", "copy", "-map_metadata", "-1", "-id3v2_version", "3"]
     for k in ("artist", "title", "album", "date", "comment"):
@@ -398,7 +402,7 @@ def db_backup_wipe():
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("VACUUM")
     sync_scheduler()
-    return send_file(gz_bak, as_attachment=True, download_name=os.path.basename(gz_bak), mimetype="application/gzip")
+    return redirect(url_for("db_manager", msg=f"Backed up to {os.path.basename(gz_bak)} and wiped DB"))
 
 
 @app.route("/db/restore", methods=["POST"])
