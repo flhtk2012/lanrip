@@ -430,6 +430,53 @@ def db_restore():
             os.remove(tmp_db)
 
 
+@app.route("/files/clip_markers")
+def files_clip_markers():
+    rel = request.args.get("path", "")
+    src = _safe_rec_path(rel)
+    if not src or not os.path.isfile(src):
+        return jsonify({"ok": False, "markers": []})
+    master_name = os.path.basename(src)
+    markers = []
+    for root, _, fnames in os.walk(os.path.dirname(src)):
+        for fn in fnames:
+            if not fn.lower().endswith((".mp3", ".m4a", ".ogg", ".flac", ".wav")):
+                continue
+            fp = os.path.join(root, fn)
+            if os.path.abspath(fp) == os.path.abspath(src):
+                continue
+            try:
+                out = subprocess.check_output(
+                    ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", fp],
+                    stderr=subprocess.DEVNULL, timeout=5
+                )
+                tags = (json.loads(out.decode("utf-8", errors="replace")).get("format") or {}).get("tags") or {}
+                cmt = (tags.get("comment") or tags.get("COMMENT") or "").strip()
+                if not cmt.startswith("Source:") or "[" not in cmt or not cmt.endswith("]"):
+                    continue
+                left, span = cmt[7:].rsplit("[", 1)
+                if left.strip() != master_name or "-" not in span:
+                    continue
+                s_str, e_str = span[:-1].split("-", 1)
+                sp = s_str.strip().split(":")
+                ep = e_str.strip().split(":")
+                s_sec = int(sp[0])*3600 + int(sp[1])*60 + float(sp[2])
+                e_sec = int(ep[0])*3600 + int(ep[1])*60 + float(ep[2])
+                trk_raw = str(tags.get("track") or tags.get("TRACK") or "0").split("/")[0]
+                trk_num = int(trk_raw) if trk_raw.isdigit() else 0
+                markers.append({
+                    "track": trk_num,
+                    "artist": tags.get("artist") or tags.get("ARTIST") or "",
+                    "title": tags.get("title") or tags.get("TITLE") or fn,
+                    "start_sec": round(s_sec, 1),
+                    "end_sec": round(e_sec, 1),
+                    "end_str": e_str.strip()
+                })
+            except Exception:
+                continue
+    markers.sort(key=lambda x: (x["track"] == 0, x["track"], x["end_sec"]))
+    return jsonify({"ok": True, "markers": markers})
+
 @app.route("/files/identify", methods=["POST"])
 def files_identify():
     d = request.get_json(force=True)
