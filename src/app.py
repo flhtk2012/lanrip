@@ -158,10 +158,17 @@ def files_tag():
         return jsonify({"ok": False, "error": "File not found"}), 404
     if not os.path.relpath(src, "/data/recordings").replace("\\", "/").startswith("editing_room/"):
         return jsonify({"ok": False, "error": "Tag editing is restricted to editing_room/ only"}), 403
+    existing_tags = {}
+    try:
+        pr = subprocess.check_output(["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", src], stderr=subprocess.DEVNULL, timeout=5)
+        raw_t = (json.loads(pr.decode("utf-8", errors="replace")).get("format") or {}).get("tags") or {}
+        existing_tags = {k.lower(): str(v).strip() for k, v in raw_t.items() if v}
+    except Exception:
+        pass
     tmp = src + ".tagtmp.mp3"
     cmd = ["ffmpeg", "-y", "-i", src, "-c", "copy", "-map_metadata", "-1", "-id3v2_version", "3"]
-    for k in ("artist", "title", "album", "date", "comment"):
-        v = (d.get(k) or "").strip()
+    for k in ("track", "artist", "title", "album", "date", "comment"):
+        v = (d.get(k) or "").strip() if k in d else existing_tags.get(k, "")
         if v:
             cmd += ["-metadata", f"{k}={v}"]
     cmd.append(tmp)
@@ -170,7 +177,23 @@ def files_tag():
         if os.path.exists(tmp): os.remove(tmp)
         return jsonify({"ok": False, "error": p.stdout[-200:]}), 500
     os.replace(tmp, src)
-    return jsonify({"ok": True})
+    new_src = src
+    artist, title = (d.get("artist") or "").strip(), (d.get("title") or "").strip()
+    if artist or title:
+        clean = lambda s: "".join(c if (c.isalnum() or c in " _-.") else "_" for c in s).strip(" .") or "clip"
+        bn = os.path.basename(src)
+        stem, ext = os.path.splitext(bn)
+        prefix = ""
+        if len(stem) >= 5 and stem[:2].isdigit() and stem[2:5] == " - ":
+            prefix = stem[:5]
+        new_base = f"{artist} - {title}" if (artist and title) else (title or artist)
+        cand = os.path.join(os.path.dirname(src), f"{prefix}{clean(new_base)}{ext}")
+        if os.path.abspath(cand) != os.path.abspath(src):
+            os.replace(src, cand)
+            new_src = cand
+            with get_conn() as conn:
+                conn.execute("UPDATE history SET output_file=? WHERE output_file=?", (new_src, src))
+    return jsonify({"ok": True, "rel": os.path.relpath(new_src, "/data/recordings").replace("\\", "/")})
 
 @app.route("/files/probe")
 def files_probe():
