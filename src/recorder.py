@@ -72,9 +72,13 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
     vod = is_on_demand_url(stream["url"])
     if vod:
         out_tmpl = os.path.join(out_dir, f"{filename}.%(ext)s")
+        ck = "/data/db/cookies.txt"
+        ck_args = ["--cookies", ck] if os.path.isfile(ck) and os.path.getsize(ck) > 0 else []
         cmd = [
             "yt-dlp",
             "--newline",
+            "--sleep-requests", "1",
+            *ck_args,
             "-x",
             "--audio-format", "mp3",
             "--audio-quality", "0",
@@ -113,7 +117,7 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
             for line in proc.stdout:
                 sline = line.strip()
                 if "ERROR:" in sline or "Error" in sline:
-                    last_err = sline.split("ERROR:", 1)[-1].strip()[:120]
+                    last_err = sline.split("ERROR:", 1)[-1].strip()[:240]
                 if vod:
                     m = re.search(r"\[download\]\s+(\d+(?:\.\d+)?)%", line)
                     if m:

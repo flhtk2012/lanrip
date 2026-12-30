@@ -161,7 +161,10 @@ def files_tag():
     existing_tags = {}
     try:
         pr = subprocess.check_output(["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", src], stderr=subprocess.DEVNULL, timeout=5)
-        raw_t = (json.loads(pr.decode("utf-8", errors="replace")).get("format") or {}).get("tags") or {}
+        fmt_i = json.loads(pr.decode("utf-8", errors="replace")).get("format") or {}
+        if float(fmt_i.get("duration") or 0) >= 900:
+            return jsonify({"ok": False, "error": "Cannot save track tags onto a master recording (>=15m); use Export Lossless Clip"}), 400
+        raw_t = fmt_i.get("tags") or {}
         existing_tags = {k.lower(): str(v).strip() for k, v in raw_t.items() if v}
     except Exception:
         pass
