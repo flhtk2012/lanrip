@@ -1,76 +1,450 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>LANrip Files v{{ version }}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-<style>.pill{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;background:#0f172a;border:1px solid var(--bd)}.okp{border-color:#16a34a;color:#86efac}.wrnp{border-color:#d97706;color:#fcd34d}.deck{border-color:#0284c7;background:#0f172a}</style>
-</head><body><div class="wrap">
-<div class="top"><div><h1>LANrip Files &amp; Clip Studio <span class="mu">v{{ version }}</span></h1><span id="fSummary" class="mu">/data/recordings ({{ total_files }} files, {{ total_gb }} GB, {{ untracked_count }} untracked)</span></div>
-<div style="display:flex;gap:8px"><a href="/" class="btn bo bsm">Dashboard</a><a href="/files" class="btn bp bsm">Files</a><a href="/db" class="btn bo bsm">DB Manager</a></div></div>
-<div id="deck" class="card deck" style="display:none"><div class="ch"><span id="dTitle">Audio Player</span><span id="dTime" class="mu">00:00:00.0</span></div>
-<audio id="aud" controls style="width:100%;height:34px;margin-bottom:6px"></audio>
-<div class="srow"><button type="button" class="btn bo bsm" onclick="aud.paused?aud.play():aud.pause()">Play/Pause</button>
-<button type="button" class="btn bs bsm" onclick="jog(-10)">-10s</button><button type="button" class="btn bs bsm" onclick="jog(-3)">-3s</button><button type="button" class="btn bs bsm" onclick="jog(-1)">-1s</button><button type="button" class="btn bs bsm" onclick="jog(-0.5)">-0.5s</button>
-<button type="button" class="btn bs bsm" onclick="jog(0.5)">+0.5s</button><button type="button" class="btn bs bsm" onclick="jog(1)">+1s</button><button type="button" class="btn bs bsm" onclick="jog(3)">+3s</button><button type="button" class="btn bs bsm" onclick="jog(10)">+10s</button>
-<button type="button" class="btn bo bsm" onclick="aud.playbackRate=(aud.playbackRate==1?1.25:aud.playbackRate==1.25?1.5:1);this.textContent=aud.playbackRate+'x'">1x</button>
-<button type="button" class="btn bp bsm" onclick="markIn()">[ Start</button><button type="button" class="btn bp bsm" onclick="markOut()">] End</button>
-<span id="clipSpan" class="mu">Start: 0.0s | End: 0.0s</span> <select id="trkJump" style="width:auto;max-width:260px;padding:3px 6px;font-size:12px" onchange="jumpTrack(this.value)"><option value="">Go to end of Track...</option></select></div>
-<div class="fg g4"><input id="cArtist" placeholder="Artist"><input id="cTitle" placeholder="Song Title"><input id="cAlbum" value="CtD" placeholder="Album"><input id="cSub" value="editing_room" placeholder="Subfolder"></div>
-<div style="display:flex;gap:8px;align-items:center"><button type="button" class="btn bp bsm" onclick="exportClip()">Export Lossless Clip</button><button type="button" class="btn bs bsm" onclick="idSong()">Identify</button><button type="button" class="btn bo bsm" onclick="saveTags()">Save Tags to Source</button><button type="button" id="archBtn" class="btn bp bsm" style="display:none;background:#16a34a;border-color:#16a34a" onclick="archiveShow()">Save Tracks &amp; Archive Master</button><span id="dMsg" class="mu"></span></div></div>
-<div class="card"><div class="ch"><span>Filter</span><span class="mu">{% for ext, cnt in ext_counts %}<span class="pill">{{ ext }}: {{ cnt }}</span> {% endfor %}</span></div>
-<form method="get" action="/files" class="srow" style="margin-bottom:0">
-<div><label>Folder</label><select name="folder" onchange="this.form.submit()"><option value="">All</option>{% for f in folders %}<option value="{{ f }}" {% if folder_filter==f %}selected{% endif %}>{{ f }}</option>{% endfor %}</select></div>
-<div><label>Status</label><select name="status" onchange="this.form.submit()"><option value="all" {% if status_filter=='all' %}selected{% endif %}>All</option><option value="tracked" {% if status_filter=='tracked' %}selected{% endif %}>In DB</option><option value="untracked" {% if status_filter=='untracked' %}selected{% endif %}>Untracked</option></select></div>
-<button type="submit" class="btn bp">Filter</button>
-<div style="flex:1"><label>Search</label><input type="text" name="q" value="{{ q }}" placeholder="Filter path..."></div><a href="/files?folder=editing_room" class="btn bo" style="line-height:18px">Editing Room</a></form></div>
-<div id="pBox" class="card" style="display:none;border-color:#38bdf8"><div class="ch"><span id="pT">Metadata</span><button type="button" class="btn bo bsm" onclick="pBox.style.display='none'">Close</button></div><pre id="pO" style="margin:0;font-size:11.5px;white-space:pre-wrap"></pre></div>
-<div class="card"><div class="ch"><span id="fCnt">Files ({{ items|length }})</span></div><div class="sc" style="max-height:540px"><table><thead><tr><th>Folder</th><th>Path</th><th>Ext</th><th>Size</th><th>Modified</th><th>DB</th><th>Actions</th></tr></thead><tbody id="fBody">
-{% for it in items %}<tr><td><span class="pill">{{ it.folder }}</span></td><td><code>{{ it.rel }}</code></td><td>{{ it.ext }}</td><td>{{ it.size_mb }} MB</td><td class="mu">{{ it.mtime_str }}</td><td>{% if it.in_db %}<span class="pill okp">In DB</span>{% else %}<span class="pill wrnp">Untracked</span>{% endif %}</td><td style="white-space:nowrap">{% if it.ext in ['.mp3','.m4a','.ogg'] %}{% if it.rel.startswith('editing_room/') %}<button type="button" class="btn bp bsm" onclick="playF('{{ it.rel|e }}')">Play</button> {% else %}<button type="button" class="btn bs bsm" onclick="stageF('{{ it.rel|e }}')">Stage</button> {% endif %}{% endif %}<button type="button" class="btn bs bsm" onclick="prb('{{ it.rel|e }}')">Probe</button> {% if it.rel.startswith('editing_room/') %}<button type="button" class="btn bd bsm" onclick="delF('{{ it.rel|e }}')">Del</button>{% endif %}</td></tr>{% endfor %}
-</tbody></table></div></div></div>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>LANrip Studio (v{{ version }})</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif;
+           background: #0f172a; color: #e2e8f0;
+           margin: 0; padding: 24px; }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    h1 { margin: 0 0 4px; font-size: 24px; }
+    .sub { color: #94a3b8; margin-bottom: 18px; font-size: 14px; }
+    .nav { margin-bottom: 16px; display: flex; gap: 10px;
+           align-items: center; }
+    .nav a { color: #93c5fd; text-decoration: none;
+             font-size: 13px; background: #1e293b;
+             padding: 6px 12px; border-radius: 6px;
+             border: 1px solid #334155; }
+    .nav a.active { background: #2563eb; color: #fff;
+                    border-color: #2563eb; font-weight: 600; }
+    .card { background: #1e293b; border: 1px solid #334155;
+            border-radius: 10px; padding: 18px; margin-bottom: 20px; }
+    .stats { display: flex; flex-wrap: wrap; gap: 10px;
+             margin-bottom: 14px; }
+    .pill { background: #0f172a; border: 1px solid #334155;
+            border-radius: 999px; padding: 5px 12px; font-size: 12px; }
+    .pill b { color: #38bdf8; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap;
+           align-items: center; }
+    input, select, button { background: #0f172a; color: #f8fafc;
+      border: 1px solid #475569; border-radius: 6px;
+      padding: 7px 10px; font-size: 13px; }
+    button { background: #2563eb; border-color: #2563eb;
+             font-weight: 600; cursor: pointer; }
+    button.sec { background: #334155; border-color: #475569; }
+    button.danger { background: #991b1b; border-color: #991b1b; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px;
+             border-bottom: 1px solid #334155; }
+    th { color: #94a3b8; font-weight: 600; }
+    .mono { font-family: ui-monospace, monospace; font-size: 12px; }
+    .badge { padding: 2px 8px; border-radius: 999px;
+             font-size: 11px; font-weight: 600; }
+    .ok { background: #065f46; color: #a7f3d0; }
+    .warn { background: #78350f; color: #fde68a; }
+    a.dl { color: #38bdf8; text-decoration: none;
+           font-weight: 600; margin-right: 8px; }
+    .acts { display: flex; gap: 6px; flex-wrap: wrap;
+            align-items: center; }
+    .acts button { padding: 4px 8px; font-size: 12px; }
+    dialog { background: #1e293b; color: #e2e8f0;
+             border: 1px solid #475569; border-radius: 10px;
+             padding: 18px; max-width: 720px; width: 94%; }
+    dialog::backdrop { background: rgba(2,6,23,.75); }
+    pre { background: #0f172a; border: 1px solid #334155;
+          padding: 12px; border-radius: 6px; overflow-x: auto;
+          font-size: 12px; max-height: 240px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr;
+             gap: 10px; }
+    label { display: block; font-size: 12px; color: #94a3b8;
+            margin-bottom: 3px; }
+    .seek { background: #1e3a8a; border: 1px solid #3b82f6;
+            color: #dbeafe; border-radius: 999px;
+            padding: 3px 9px; font-size: 11px; cursor: pointer; }
+    .seek:hover { background: #2563eb; }
+    .scrub { padding: 3px 7px; font-size: 11px; }
+    .chk-row { background: #052e16 !important; }
+    .chk-cell { width: 28px; text-align: center; }
+    .chk-cell input { width: 15px; height: 15px; cursor: pointer; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="nav">
+    <a href="/">Shows &amp; Schedules</a>
+    <a href="/adhoc">Ad-Hoc Ripper</a>
+    <a href="/studio" class="active">Studio</a>
+    <a href="/db">Database</a>
+  </div>
+  <h1>LANrip Studio <span class="sub">(v{{ version }})</span></h1>
+  <div class="sub">Scratchpad in <code>/data/editor</code> &bull; Stage a show, split tracks, and archive back to <code>/data/shows</code></div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+      <form class="row" id="stageForm" onsubmit="stageShow(event)">
+        <select id="stageSel" style="min-width:290px;" required>
+          <option value="">Select show from /data/shows...</option>
+          {% for s in stageable %}
+            <option value="{{ s.rel }}">{{ s.rel }} ({{ s.size_mb }} MB)</option>
+          {% endfor %}
+        </select>
+        <button type="submit" id="stageBtn" data-tid="studio.stage">Stage to Studio</button>
+      </form>
+      <div class="row">
+        <button type="button" id="chkAllBtn" class="sec" data-tid="studio.check_all" onclick="setAllChecked(true)">Check All</button>
+        <button type="button" id="unchkAllBtn" class="sec" data-tid="studio.uncheck_all" onclick="setAllChecked(false)">Uncheck All</button>
+        <form method="post" action="/cue/cleanup" style="margin:0;">
+          <button type="submit" id="cueCleanBtn" class="sec" data-tid="studio.clean_cue">Clean .cue</button>
+        </form>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="pill">Studio files: <b>{{ total_files }}</b></div>
+      <div class="pill">Total size: <b>{{ total_gb }} GB</b></div>
+      <div class="pill">Untracked: <b>{{ untracked_count }}</b></div>
+      {% for ext, cnt in ext_counts %}
+        <div class="pill">{{ ext }}: <b>{{ cnt }}</b></div>
+      {% endfor %}
+    </div>
+    <form class="row" method="get" action="/studio">
+      <input type="text" name="q" value="{{ q }}" placeholder="Filter Studio files..." style="min-width:260px;" />
+      <button type="submit" data-tid="studio.filter">Filter</button>
+      {% if q %}<a class="dl" href="/studio">Clear</a>{% endif %}
+    </form>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead>
+        <tr>
+          <th class="chk-cell" title="Highlight tracked rows">&#10003;</th>
+          <th>File</th><th>Size</th><th>Modified</th><th>Status</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in items %}
+        <tr id="row-{{ loop.index }}" data-rel="{{ f.rel }}">
+          <td class="chk-cell"><input type="checkbox" class="row-chk" data-rel="{{ f.rel }}" onchange="toggleRowHighlight(this)" /></td>
+          <td class="mono">{{ f.rel }}</td>
+          <td>{{ f.size_mb }} MB</td>
+          <td class="mono">{{ f.mtime_str }}</td>
+          <td>{% if f.in_db %}<span class="badge ok">DB Tracked</span>{% else %}<span class="badge warn">Untracked</span>{% endif %}</td>
+          <td class="acts">
+            {% if f.ext in ['.mp3', '.m4a', '.ogg', '.flac', '.wav'] %}
+              <button type="button" data-tid="studio.open_editor" onclick='openStudio({{ f.rel|tojson }}, {{ f.size_mb }})'>Studio</button>
+            {% endif %}
+            <a class="dl" href="/files/download?scope=editor&path={{ f.rel|urlencode }}">Download</a>
+            <button type="button" class="danger" data-tid="studio.delete" onclick='delFile({{ f.rel|tojson }})'>Delete</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" style="color:#94a3b8;">No files in Studio yet. Stage a show above!</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<dialog id="studioDlg">
+  <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+    <strong class="mono" id="stTitle">Studio</strong>
+    <button type="button" class="sec" data-tid="studio.dlg.close" onclick="closeStudio()">Close</button>
+  </div>
+  <audio id="stAudio" controls style="width:100%;margin-bottom:8px;"></audio>
+  <div class="row" style="margin-bottom:8px;">
+    <span style="font-size:12px;color:#94a3b8;">Scrub:</span>
+    <button type="button" class="sec scrub" data-tid="studio.dlg.scrub_m30" onclick="nudge(-30)">-30s</button>
+    <button type="button" class="sec scrub" data-tid="studio.dlg.scrub_m5" onclick="nudge(-5)">-5s</button>
+    <button type="button" class="sec scrub" data-tid="studio.dlg.scrub_m1" onclick="nudge(-1)">-1s</button>
+    <button type="button" class="sec scrub" data-tid="studio.dlg.scrub_p1" onclick="nudge(1)">+1s</button>
+    <button type="button" class="sec scrub" data-tid="studio.dlg.scrub_p5" onclick="nudge(5)">+5s</button>
+    <button type="button" class="sec scrub" data-tid="studio.dlg.scrub_p30" onclick="nudge(30)">+30s</button>
+    <button type="button" class="sec scrub" id="idBtn" data-tid="studio.dlg.id_song" onclick="identifyTrack()">ID Song (Shazam)</button>
+  </div>
+  <div id="idStatus" style="font-size:12px;color:#93c5fd;margin-bottom:8px;"></div>
+  <div id="clipMarkers" class="row" style="margin-bottom:10px;"></div>
+  <div class="grid2" style="margin-bottom:10px;">
+    <div>
+      <label>Start (HH:MM:SS or sec)</label>
+      <div class="row">
+        <input id="cStart" value="00:00:00" style="width:120px;" />
+        <button type="button" class="sec" data-tid="studio.dlg.set_start" onclick="markPos('cStart')">Use Current</button>
+      </div>
+    </div>
+    <div>
+      <label>End (HH:MM:SS or sec)</label>
+      <div class="row">
+        <input id="cEnd" value="00:01:00" style="width:120px;" />
+        <button type="button" class="sec" data-tid="studio.dlg.set_end" onclick="markPos('cEnd')">Use Current</button>
+      </div>
+    </div>
+  </div>
+  <div class="grid2" style="margin-bottom:10px;">
+    <div><label>Artist</label><input id="tArtist" style="width:94%;" /></div>
+    <div><label>Title</label><input id="tTitle" style="width:94%;" /></div>
+    <div><label>Album</label><input id="tAlbum" value="CtD" style="width:94%;" /></div>
+    <div><label>Year / Date</label><input id="tDate" style="width:94%;" /></div>
+  </div>
+  <div class="row" style="margin-bottom:12px;">
+    <button type="button" data-tid="studio.dlg.export_clip" onclick="exportClip()">Export Lossless Clip</button>
+    <button type="button" id="saveTagsBtn" class="sec" data-tid="studio.dlg.save_tags" onclick="saveTags()">Save ID3 Tags Only</button>
+    <button type="button" class="sec" data-tid="studio.dlg.ffprobe" onclick="runProbe()">ffprobe</button>
+  </div>
+  <div id="archiveBox" style="border-top:1px solid #334155;padding-top:10px;margin-bottom:10px;">
+    <div style="font-size:12px;color:#94a3b8;margin-bottom:6px;">
+      Done splitting this master? Move clips to <code>/data/shows/&lt;show&gt;/&lt;episode&gt;/</code> &amp; archive master:
+    </div>
+    <div class="row">
+      <input id="archShow" value="{{ default_show_folder }}" placeholder="Show folder" style="width:130px;" />
+      <input id="archEp" placeholder="YYYY_MM_DD" style="width:130px;" />
+      <button type="button" class="sec" data-tid="studio.dlg.archive_show" onclick="archiveShow()">Archive Show &amp; Move Tracks</button>
+    </div>
+  </div>
+  <pre id="stOut">Ready.</pre>
+</dialog>
+
 <script>
-let cur='',s0=0,s1=0,rdy=false;
-function fmt(t){const h=Math.floor(t/3600),m=Math.floor((t%3600)/60),s=(t%60).toFixed(1).padStart(4,'0');return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+s;}
-function upd(){clipSpan.textContent='Start: '+fmt(s0)+' | End: '+fmt(s1)+' ('+Math.max(0,s1-s0).toFixed(1)+'s)';}
-function svP(){if(cur)try{localStorage.setItem('lr_p_'+cur,JSON.stringify({t:aud.currentTime,s0:s0,s1:s1}));}catch(e){}}
-function markIn(){s0=aud.currentTime;if(s1<s0)s1=s0;upd();svP();}
-function markOut(){s1=aud.currentTime;upd();svP();}
-function jog(d){const mx=isFinite(aud.duration)?aud.duration:1e9;aud.currentTime=Math.min(mx,Math.max(0,aud.currentTime+d));dTime.textContent=fmt(aud.currentTime);svP();}
-aud.ontimeupdate=()=>{dTime.textContent=fmt(aud.currentTime);if(rdy&&aud.currentTime>1)svP();};
-document.addEventListener('keydown',e=>{if(['INPUT','SELECT'].includes(e.target.tagName)||!cur)return;if(e.key==='[')markIn();if(e.key===']')markOut();});
-async function playF(p){
- cur=p;s0=0;s1=0;rdy=false;
- let sv=null;try{sv=JSON.parse(localStorage.getItem('lr_p_'+p)||'null');}catch(e){}
- if(sv){s0=sv.s0||0;s1=sv.s1||0;}
- upd();deck.style.display='block';dTitle.textContent='Loaded: '+p;dMsg.textContent='';archBtn.style.display=p.startsWith('editing_room/')?'inline-block':'none';
- const tgt=(sv&&(sv.t>1||sv.s0>0))?(sv.t>1?sv.t:sv.s0):0;
- aud.onloadedmetadata=()=>{if(tgt>0){aud.currentTime=tgt;dMsg.textContent='Resumed at '+fmt(tgt);}rdy=true;aud.play().catch(()=>{});};loadMarkers(p);
- aud.src='/files/stream?path='+encodeURIComponent(p);
- const r=await fetch('/files/probe?path='+encodeURIComponent(p));if(!r.ok){deck.style.display='none';cur='';alert('File no longer exists on disk (refreshing list).');refreshFiles();return;}const d=await r.json();
- const isLong=(d.duration_sec||0)>=900;if(d.tags){cArtist.value=isLong?'':(d.tags.artist||d.tags.ARTIST||'');cTitle.value=isLong?'':(d.tags.title||d.tags.TITLE||'');cAlbum.value=d.tags.album||d.tags.ALBUM||'CtD';}
+const CHK_KEY = "lanrip_studio_checked_v1";
+function getCheckedMap() {
+  try { return JSON.parse(localStorage.getItem(CHK_KEY) || "{}"); }
+  catch { return {}; }
 }
-async function loadMarkers(p){
- trkJump.innerHTML='<option value="">Go to end of Track...</option>';
- try{const r=await fetch('/files/clip_markers?path='+encodeURIComponent(p));const d=await r.json();
- if(d.ok&&d.markers){d.markers.forEach(m=>{const o=document.createElement('option');o.value=m.end_sec;o.textContent='#'+(m.track||'?')+' '+m.artist+' - '+m.title+' ('+m.end_str+')';trkJump.appendChild(o);});}}catch(e){}
+function toggleRowHighlight(cb) {
+  const tr = cb.closest("tr");
+  if (tr) tr.classList.toggle("chk-row", cb.checked);
+  const m = getCheckedMap();
+  if (cb.checked) m[cb.dataset.rel] = 1; else delete m[cb.dataset.rel];
+  localStorage.setItem(CHK_KEY, JSON.stringify(m));
 }
-function jumpTrack(v){if(!v)return;const t=parseFloat(v);if(isFinite(t)){s0=t;if(s1<s0)s1=s0;aud.currentTime=t;dTime.textContent=fmt(t);upd();svP();dMsg.textContent='Jumped to end of track ('+fmt(t)+')';}}
-async function refreshFiles(){
- try{
-  const r=await fetch(location.href,{cache:'no-store'});
-  const h=await r.text();
-  const doc=new DOMParser().parseFromString(h,'text/html');
-  const fb=document.getElementById('fBody'),fc=document.getElementById('fCnt');
-  const nb=doc.getElementById('fBody'),nc=doc.getElementById('fCnt');
-  if(fb&&nb)fb.innerHTML=nb.innerHTML;
-  if(fc&&nc)fc.textContent=nc.textContent;
-  const fs=document.querySelector('select[name="folder"]'),ns=doc.querySelector('select[name="folder"]');
-  if(fs&&ns)fs.innerHTML=ns.innerHTML;
-  const sub=document.getElementById('fSummary'),nsub=doc.getElementById('fSummary');
-  if(sub&&nsub)sub.textContent=nsub.textContent;
- }catch(e){console.error('refreshFiles failed',e);}
+function setAllChecked(val) {
+  const m = {};
+  document.querySelectorAll(".row-chk").forEach(cb => {
+    cb.checked = val;
+    const tr = cb.closest("tr");
+    if (tr) tr.classList.toggle("chk-row", val);
+    if (val) m[cb.dataset.rel] = 1;
+  });
+  localStorage.setItem(CHK_KEY, JSON.stringify(m));
 }
-async function prb(p){pBox.style.display='block';pT.textContent='Probing: '+p;pO.textContent='...';const r=await fetch('/files/probe?path='+encodeURIComponent(p));pO.textContent=JSON.stringify(await r.json(),null,2);}
-let idSeq=0,idCtrl=null,manualEdit=false;[cArtist,cTitle].forEach(el=>el.addEventListener('input',()=>{manualEdit=true;if(idCtrl){idCtrl.abort();idCtrl=null;dMsg.textContent='Manual edit active (Identify canceled)';}}));async function idSong(){const seq=++idSeq;manualEdit=false;if(idCtrl)idCtrl.abort();idCtrl=new AbortController();const st=s0>0?s0:aud.currentTime;dMsg.textContent='Identifying at '+fmt(st)+'... (type to cancel)';try{const r=await fetch('/files/identify',{method:'POST',signal:idCtrl.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({path:cur,start_sec:st})});const d=await r.json();if(seq!==idSeq||manualEdit)return;idCtrl=null;if(d.ok){if(d.artist)cArtist.value=d.artist;if(d.title)cTitle.value=d.title;if(d.album&&!cAlbum.value)cAlbum.value=d.album;dMsg.textContent='Match ('+d.score+'%): '+d.artist+' - '+d.title;}else{dMsg.textContent='Identify: '+d.error;}}catch(e){if(e.name!=='AbortError')dMsg.textContent='Identify error';}}
-async function exportClip(){if((!cArtist.value.trim()||!cTitle.value.trim())&&!confirm('Artist or Song Title is blank. Export generic clip anyway?'))return;dMsg.textContent='Exporting...';const r=await fetch('/files/clip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:cur,start_sec:s0,end_sec:s1,artist:cArtist.value,title:cTitle.value,album:cAlbum.value,subfolder:cSub.value})});const d=await r.json();if(d.ok){dMsg.textContent='Saved: '+d.rel;manualEdit=false;cArtist.value='';cTitle.value='';s0=s1;aud.currentTime=s0;upd();svP();loadMarkers(cur);refreshFiles();cArtist.focus();}else{dMsg.textContent='Error: '+d.error;}}
-async function saveTags(){dMsg.textContent='Saving tags...';const r=await fetch('/files/tag',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:cur,artist:cArtist.value,title:cTitle.value,album:cAlbum.value})});const d=await r.json();if(d.ok){dMsg.textContent='Saved: '+(d.rel||cur);refreshFiles();if(d.rel&&d.rel!==cur)playF(d.rel);}else{dMsg.textContent='Error: '+d.error;}}
-async function stageF(p){dMsg.textContent='Staging '+p+'...';deck.style.display='block';const r=await fetch('/files/stage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})});const d=await r.json();if(d.ok){if(!location.search.includes('folder=editing_room'))history.replaceState(null,'','/files?folder=editing_room');dMsg.textContent='Staged: '+d.rel;refreshFiles();playF(d.rel);}else{dMsg.textContent='Stage error: '+d.error;}}
-async function archiveShow(){const bn=cur.split('/').pop(),pts=bn.replace(/\.[^.]+$/,'').split('_');let ep='';for(let i=0;i<pts.length-2;i++){if(/^\d{4}$/.test(pts[i])&&/^\d{2}$/.test(pts[i+1])&&/^\d{2}$/.test(pts[i+2])){ep=pts[i]+'_'+pts[i+1]+'_'+pts[i+2];break;}}if(!ep)ep=new Date().toISOString().slice(0,10).replace(/-/g,'_');const dest=prompt('Save clipped tracks to folder (<show>/<episode>):',{{ default_show_folder|tojson }}+'/'+ep);if(!dest||!dest.includes('/'))return;const [sf,ef]=dest.split('/',2);dMsg.textContent='Archiving show...';const r=await fetch('/files/archive_show',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:cur,show_folder:sf,episode_folder:ef})});const d=await r.json();if(d.ok){try{localStorage.removeItem('lr_p_'+cur);}catch(e){}aud.pause();aud.removeAttribute('src');cur='';deck.style.display='none';alert('Moved '+d.tracks_moved+' track(s) to '+d.tracks_dir+' and archived master to '+d.archive_rel);refreshFiles();}else{dMsg.textContent='Archive error: '+d.error;}}
-async function delF(p){let isM=false,mins=0;try{const pr=await fetch('/files/probe?path='+encodeURIComponent(p));const pd=await pr.json();if((pd.duration_sec||0)>=900){isM=true;mins=Math.round(pd.duration_sec/60);}}catch(e){}const q=isM?('WARNING: '+p+' is a MASTER recording ('+mins+' min). Permanently delete it?'):('Delete '+p+'?');if(!confirm(q))return;if(isM&&!confirm('Confirm permanent delete of MASTER '+p+'?'))return;const r=await fetch('/files/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})});const d=await r.json();if(d.ok)location.reload();else alert(d.error);}
-</script></body></html>
+(function initChecked() {
+  const m = getCheckedMap();
+  document.querySelectorAll(".row-chk").forEach(cb => {
+    if (m[cb.dataset.rel]) {
+      cb.checked = true;
+      const tr = cb.closest("tr");
+      if (tr) tr.classList.add("chk-row");
+    }
+  });
+})();
+
+let curPath = "", curSizeMb = 0;
+function fmtTime(sec) {
+  sec = Math.max(0, Number(sec) || 0);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = (sec % 60).toFixed(1).padStart(4, "0");
+  return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${s}`;
+}
+function parseSec(v) {
+  v = String(v || "").trim();
+  if (!v.includes(":")) return parseFloat(v) || 0;
+  const p = v.split(":").map(Number);
+  if (p.length === 3) return p[0]*3600 + p[1]*60 + p[2];
+  if (p.length === 2) return p[0]*60 + p[1];
+  return 0;
+}
+async function stageShow(e) {
+  e.preventDefault();
+  const rel = document.getElementById("stageSel").value;
+  if (!rel) return;
+  const btn = document.getElementById("stageBtn");
+  btn.disabled = true; btn.textContent = "Copying...";
+  const r = await fetch("/files/stage", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ path: rel })
+  });
+  const j = await r.json();
+  if (j.ok) location.reload();
+  else { alert(j.error || "Stage failed"); btn.disabled = false; btn.textContent = "Stage to Studio"; }
+}
+
+function guessEpDate(name) {
+  const m = String(name).match(/(\d{4})_(\d{2})_(\d{2})/);
+  return m ? `${m[1]}_${m[2]}_${m[3]}` : "";
+}
+function seekTo(sec) {
+  const a = document.getElementById("stAudio");
+  a.currentTime = Math.max(0, Number(sec) || 0);
+  a.play().catch(() => {});
+}
+async function loadMarkers() {
+  const box = document.getElementById("clipMarkers");
+  box.innerHTML = "";
+  const r = await fetch(`/files/clip_markers?path=${encodeURIComponent(curPath)}`);
+  const j = await r.json();
+  if (!j.ok || !j.markers.length) return;
+  const lbl = document.createElement("span");
+  lbl.style.cssText = "font-size:12px;color:#94a3b8;";
+  lbl.textContent = "Jump to clip end:";
+  box.appendChild(lbl);
+  j.markers.forEach(mk => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "seek";
+    b.dataset.tid = "studio.dlg.seek_marker";
+    const tno = mk.track ? `#${String(mk.track).padStart(2,"0")} ` : "";
+    const who = mk.artist ? `${mk.artist} - ${mk.title}` : mk.title;
+    b.textContent = `${tno}${who} (${mk.end_str})`;
+    b.onclick = () => seekTo(mk.end_sec);
+    box.appendChild(b);
+  });
+}
+async function openStudio(rel, sizeMb) {
+  curPath = rel; curSizeMb = Number(sizeMb) || 0;
+  document.getElementById("stTitle").textContent = rel;
+  document.getElementById("idStatus").textContent = "";
+  document.getElementById("clipMarkers").innerHTML = "";
+  document.getElementById("archEp").value = guessEpDate(rel);
+  const a = document.getElementById("stAudio");
+  a.src = `/files/stream?scope=editor&path=${encodeURIComponent(rel)}`;
+  document.getElementById("studioDlg").showModal();
+  const r = await fetch(`/files/probe?scope=editor&path=${encodeURIComponent(rel)}`);
+  const j = await r.json();
+  if (j.ok) {
+    const isMaster = (j.duration_sec || 0) >= 900;
+    document.getElementById("saveTagsBtn").style.display = isMaster ? "none" : "";
+    document.getElementById("archiveBox").style.display = isMaster ? "" : "none";
+    const t = j.tags || {};
+    document.getElementById("tArtist").value = t.artist || t.ARTIST || "";
+    document.getElementById("tTitle").value = t.title || t.TITLE || "";
+    document.getElementById("tAlbum").value = t.album || t.ALBUM || "CtD";
+    document.getElementById("tDate").value = t.date || t.DATE || "";
+    document.getElementById("stOut").textContent = JSON.stringify(j, null, 2);
+  }
+  await loadMarkers();
+}
+function closeStudio() {
+  const a = document.getElementById("stAudio");
+  a.pause(); a.src = "";
+  document.getElementById("studioDlg").close();
+}
+function nudge(delta) {
+  const a = document.getElementById("stAudio");
+  a.currentTime = Math.max(0, (a.currentTime || 0) + delta);
+}
+function markPos(id) {
+  const a = document.getElementById("stAudio");
+  document.getElementById(id).value = fmtTime(a.currentTime || 0);
+}
+
+async function identifyTrack() {
+  const a = document.getElementById("stAudio");
+  const st = document.getElementById("idStatus");
+  const btn = document.getElementById("idBtn");
+  btn.disabled = true; st.textContent = "Listening to 15s via Shazam...";
+  try {
+    const r = await fetch("/files/identify", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ path: curPath, scope: "editor", start_sec: a.currentTime || 0 })
+    });
+    const j = await r.json();
+    if (!j.ok) { st.textContent = `Identify failed: ${j.error || "no match"}`; return; }
+    if (j.artist) document.getElementById("tArtist").value = j.artist;
+    if (j.title) document.getElementById("tTitle").value = j.title;
+    if (j.album) document.getElementById("tAlbum").value = j.album;
+    st.innerHTML = "";
+    const msg = document.createElement("span");
+    msg.textContent = `Matched: ${j.artist} - ${j.title}${j.album ? ` (${j.album})` : ""} `;
+    st.appendChild(msg);
+    if (j.intro_sec !== undefined) {
+      const ib = document.createElement("button");
+      ib.type = "button"; ib.className = "seek"; ib.style.marginLeft = "6px";
+      ib.textContent = `Intro (${fmtTime(j.intro_sec)})`;
+      ib.onclick = () => seekTo(j.intro_sec);
+      st.appendChild(ib);
+    }
+    if (j.outro_sec > 0) {
+      const ob = document.createElement("button");
+      ob.type = "button"; ob.className = "seek"; ob.style.marginLeft = "6px";
+      ob.textContent = `Outro -6s (${fmtTime(j.outro_sec)})`;
+      ob.onclick = () => seekTo(j.outro_sec);
+      st.appendChild(ob);
+    }
+  } finally { btn.disabled = false; }
+}
+async function exportClip() {
+  const payload = {
+    path: curPath,
+    start_sec: parseSec(document.getElementById("cStart").value),
+    end_sec: parseSec(document.getElementById("cEnd").value),
+    artist: document.getElementById("tArtist").value,
+    title: document.getElementById("tTitle").value,
+    album: document.getElementById("tAlbum").value,
+    date: document.getElementById("tDate").value,
+  };
+  document.getElementById("stOut").textContent = "Exporting clip...";
+  const r = await fetch("/files/clip", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(payload)
+  });
+  const j = await r.json();
+  document.getElementById("stOut").textContent = JSON.stringify(j, null, 2);
+  if (j.ok) {
+    document.getElementById("cStart").value = fmtTime(payload.end_sec);
+    document.getElementById("cEnd").value = fmtTime(payload.end_sec + 60);
+    document.getElementById("tArtist").value = "";
+    document.getElementById("tTitle").value = "";
+    document.getElementById("idStatus").textContent = "";
+    await loadMarkers();
+  }
+}
+async function saveTags() {
+  const payload = {
+    path: curPath, scope: "editor",
+    artist: document.getElementById("tArtist").value,
+    title: document.getElementById("tTitle").value,
+    album: document.getElementById("tAlbum").value,
+    date: document.getElementById("tDate").value,
+  };
+  const r = await fetch("/files/tag", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(payload)
+  });
+  const j = await r.json();
+  document.getElementById("stOut").textContent = JSON.stringify(j, null, 2);
+  if (j.ok) location.reload();
+}
+async function runProbe() {
+  const r = await fetch(`/files/probe?scope=editor&path=${encodeURIComponent(curPath)}`);
+  document.getElementById("stOut").textContent = JSON.stringify(await r.json(), null, 2);
+}
+async function archiveShow() {
+  const show_folder = document.getElementById("archShow").value.trim();
+  const episode_folder = document.getElementById("archEp").value.trim();
+  if (!confirm(`Move clips to /data/shows/${show_folder}/${episode_folder}/ and archive ${curPath}?`)) return;
+  document.getElementById("stOut").textContent = "Archiving show & moving tracks...";
+  const r = await fetch("/files/archive_show", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ path: curPath, show_folder, episode_folder })
+  });
+  const j = await r.json();
+  document.getElementById("stOut").textContent = JSON.stringify(j, null, 2);
+  if (j.ok) location.reload();
+}
+async function delFile(rel) {
+  if (!confirm("Delete " + rel + "?")) return;
+  const r = await fetch("/files/delete", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ path: rel, scope: "editor" })
+  });
+  if ((await r.json()).ok) location.reload();
+}
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-tid]");
+  if (!el) return;
+  const body = JSON.stringify({ button_id: el.dataset.tid });
+  if (navigator.sendBeacon) navigator.sendBeacon("/api/telemetry", new Blob([body], { type: "application/json" }));
+  else fetch("/api/telemetry", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
+}, true);
+</script>
+</body>
+</html>

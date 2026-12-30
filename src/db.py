@@ -6,8 +6,10 @@ DB_PATH = "/data/db/lanrip.db"
 
 
 def get_conn():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=10000;")
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
 
@@ -48,6 +50,12 @@ def init_db():
                 finished_at TEXT DEFAULT '',
                 status TEXT NOT NULL,
                 file_size_bytes INTEGER DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS ui_telemetry (
+                button_id TEXT PRIMARY KEY,
+                clicks INTEGER NOT NULL DEFAULT 0,
+                last_used TEXT NOT NULL
             );
             """
         )

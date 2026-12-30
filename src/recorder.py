@@ -5,7 +5,8 @@ import threading
 from datetime import datetime
 from db import get_conn
 
-RECORDINGS_ROOT = "/data/recordings"
+SHOWS_ROOT = "/data/shows"
+ADHOC_ROOT = "/data/adhoc"
 
 active_jobs = {}
 active_lock = threading.Lock()
@@ -33,9 +34,9 @@ def is_on_demand_url(url):
     return any(d in low for d in ON_DEMAND_DOMAINS) or low.endswith((".m3u8", ".mp3", ".m4a", ".ogg"))
 
 
-def build_output_path(schedule_type, pattern, subfolder):
+def build_output_path(schedule_type, pattern, subfolder, base_root=SHOWS_ROOT):
     sub = safe_name(subfolder) if subfolder and subfolder.strip() else ""
-    out_dir = os.path.join(RECORDINGS_ROOT, sub) if sub else RECORDINGS_ROOT
+    out_dir = os.path.join(base_root, sub) if sub else base_root
     os.makedirs(out_dir, exist_ok=True)
 
     now = datetime.now()
@@ -51,13 +52,13 @@ def build_output_path(schedule_type, pattern, subfolder):
     return out_dir, filename
 
 
-def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=64, subfolder="", schedule_id=None, delete_cue=True):
+def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=64, subfolder="", schedule_id=None, delete_cue=True, base_root=SHOWS_ROOT):
     with get_conn() as conn:
         stream = conn.execute("SELECT * FROM streams WHERE id = ?", (stream_id,)).fetchone()
         if not stream:
             return None
 
-    out_dir, filename = build_output_path(schedule_type, pattern, subfolder)
+    out_dir, filename = build_output_path(schedule_type, pattern, subfolder, base_root=base_root)
     duration_sec = max(1, int(duration_minutes)) * 60
     started_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     mp3_path = os.path.join(out_dir, f"{filename}.mp3")

@@ -12,7 +12,9 @@ services:
       - SHOW_FOLDER=${SHOW_FOLDER:-shows}
       - ARCHIVE_FOLDER=${ARCHIVE_FOLDER:-archive}
     volumes:
-      - ${RECORDINGS_PATH}:/data/recordings
+      - ${SHOWS_PATH:-${RECORDINGS_PATH}}:/data/shows
+      - ${EDITOR_PATH:-${RECORDINGS_PATH}/editing_room}:/data/editor
+      - ${ADHOC_PATH:-${RECORDINGS_PATH}/adhoc}:/data/adhoc
       - ${APP_FOLDER}/config:/data/config
       - ${APP_FOLDER}/db:/data/db
     stop_grace_period: 30s
