@@ -91,6 +91,7 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
         cmd = [
             "streamripper",
             stream["url"],
+            "-u", "Mozilla/5.0",
             "-d", out_dir,
             "-l", str(duration_sec),
             "-a", filename,
@@ -142,7 +143,14 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
             active_jobs.pop(history_id, None)
 
         err_msg = f"Error ({proc.returncode}): {last_err}" if last_err else f"Error ({proc.returncode})"
-        status = "Stopped" if was_stopped else ("Completed" if proc.returncode == 0 else err_msg)
+        if not was_stopped and not vod and size == 0:
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error",
+                "-user_agent", "Mozilla/5.0", "-i", stream["url"],
+                "-t", str(duration_sec), "-c", "copy", mp3_path])
+            size = os.path.getsize(mp3_path) if os.path.exists(mp3_path) else 0
+        ok = (proc.returncode == 0 and size > 0) or (not vod and size > 0)
+        err_msg = err_msg if last_err else "Error: 0 bytes written"
+        status = "Stopped" if was_stopped else ("Completed" if ok else err_msg)
         if status == "Completed" and delete_cue:
             cp = os.path.join(out_dir, f"{filename}.cue")
             if os.path.exists(cp):

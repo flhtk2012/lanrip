@@ -11,6 +11,7 @@ services:
       - SHOW_PREFIX=${SHOW_PREFIX:-SHOW}
       - SHOW_FOLDER=${SHOW_FOLDER:-shows}
       - ARCHIVE_FOLDER=${ARCHIVE_FOLDER:-archive}
+      - STREAM_URL=${STREAM_URL:-}
     volumes:
       - ${SHOWS_PATH:-${RECORDINGS_PATH}}:/data/shows
       - ${EDITOR_PATH:-${RECORDINGS_PATH}/editing_room}:/data/editor
