@@ -150,7 +150,7 @@
     <strong class="mono" id="stTitle">Studio</strong>
     <button type="button" class="sec" data-tid="studio.dlg.close" onclick="closeStudio()">Close</button>
   </div>
-  <audio id="stAudio" controls style="width:100%;margin-bottom:8px;"></audio>
+  <audio id="stAudio" controls controlsList="nodownload" oncontextmenu="return false;" style="width:100%;margin-bottom:8px;"></audio>
   <div class="row" style="margin-bottom:8px;">
     <span style="font-size:12px;color:#94a3b8;">Scrub:</span>
     <button type="button" class="sec scrub" data-tid="studio.dlg.scrub_m30" onclick="nudge(-30)">-30s</button>
@@ -200,7 +200,7 @@
       <button type="button" class="sec" data-tid="studio.dlg.archive_show" onclick="archiveShow()">Archive Show &amp; Move Tracks</button>
     </div>
   </div>
-  <pre id="stOut">Ready.</pre>
+  <pre id="stOut" style="display:none">Ready.</pre>
 </dialog>
 
 <script>
@@ -318,7 +318,7 @@ async function openStudio(rel, sizeMb) {
     document.getElementById("tTitle").value = t.title || t.TITLE || "";
     document.getElementById("tAlbum").value = t.album || t.ALBUM || "CtD";
     document.getElementById("tDate").value = t.date || t.DATE || "";
-    document.getElementById("stOut").textContent = JSON.stringify(j, null, 2);
+    document.getElementById("stOut").style.display = "block"; document.getElementById("stOut").dataset.mode = "msg"; document.getElementById("stOut").textContent = JSON.stringify(j, null, 2);
   }
   await loadMarkers();
 }
@@ -381,13 +381,13 @@ async function exportClip() {
     album: document.getElementById("tAlbum").value,
     date: document.getElementById("tDate").value,
   };
-  document.getElementById("stOut").textContent = "Exporting clip...";
+  document.getElementById("stOut").style.display = "block"; document.getElementById("stOut").dataset.mode = "msg"; document.getElementById("stOut").textContent = "Exporting clip...";
   const r = await fetch("/files/clip", {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify(payload)
   });
   const j = await r.json();
-  document.getElementById("stOut").textContent = JSON.stringify(j, null, 2);
+  document.getElementById("stOut").style.display = "block"; document.getElementById("stOut").dataset.mode = "msg"; document.getElementById("stOut").textContent = JSON.stringify(j, null, 2);
   if (j.ok) {
     document.getElementById("cStart").value = fmtTime(payload.end_sec);
     document.getElementById("cEnd").value = fmtTime(payload.end_sec + 60);
@@ -410,24 +410,27 @@ async function saveTags() {
     body: JSON.stringify(payload)
   });
   const j = await r.json();
-  document.getElementById("stOut").textContent = JSON.stringify(j, null, 2);
+  document.getElementById("stOut").style.display = "block"; document.getElementById("stOut").dataset.mode = "msg"; document.getElementById("stOut").textContent = JSON.stringify(j, null, 2);
   if (j.ok) location.reload();
 }
 async function runProbe() {
+  const out = document.getElementById("stOut");
+  if (out.style.display !== "none" && out.dataset.mode === "probe") { out.style.display = "none"; out.dataset.mode = ""; return; }
+  out.style.display = "block"; out.dataset.mode = "probe"; out.textContent = "Running ffprobe...";
   const r = await fetch(`/files/probe?scope=editor&path=${encodeURIComponent(curPath)}`);
-  document.getElementById("stOut").textContent = JSON.stringify(await r.json(), null, 2);
+  out.textContent = JSON.stringify(await r.json(), null, 2);
 }
 async function archiveShow() {
   const show_folder = document.getElementById("archShow").value.trim();
   const episode_folder = document.getElementById("archEp").value.trim();
   if (!confirm(`Move clips to /data/shows/${show_folder}/${episode_folder}/ and archive ${curPath}?`)) return;
-  document.getElementById("stOut").textContent = "Archiving show & moving tracks...";
+  document.getElementById("stOut").style.display = "block"; document.getElementById("stOut").dataset.mode = "msg"; document.getElementById("stOut").textContent = "Archiving show & moving tracks...";
   const r = await fetch("/files/archive_show", {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({ path: curPath, show_folder, episode_folder })
   });
   const j = await r.json();
-  document.getElementById("stOut").textContent = JSON.stringify(j, null, 2);
+  document.getElementById("stOut").style.display = "block"; document.getElementById("stOut").dataset.mode = "msg"; document.getElementById("stOut").textContent = JSON.stringify(j, null, 2);
   if (j.ok) location.reload();
 }
 async function delFile(rel) {
