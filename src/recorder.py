@@ -34,16 +34,17 @@ def is_on_demand_url(url):
     return any(d in low for d in ON_DEMAND_DOMAINS) or low.endswith((".m3u8", ".mp3", ".m4a", ".ogg"))
 
 
-def build_output_path(schedule_type, pattern, subfolder, base_root=SHOWS_ROOT):
+def build_output_path(schedule_type, pattern, subfolder, base_root=SHOWS_ROOT, add_stamp=None):
     sub = safe_name(subfolder) if subfolder and subfolder.strip() else ""
     out_dir = os.path.join(base_root, sub) if sub else base_root
     os.makedirs(out_dir, exist_ok=True)
 
     now = datetime.now()
-    stamp = now.strftime("%Y_%m_%d_%a%H%M") + ("am" if now.hour < 12 else "pm")
+    stamp = now.strftime("%Y_%m_%d_%a_%I%M") + ("am" if now.hour < 12 else "pm")
     base = safe_name(re.sub(r"\.mp3$", "", pattern.strip(), flags=re.I))
+    use_stamp = (schedule_type != "once" or "{stamp}" in pattern) if add_stamp is None else bool(add_stamp)
 
-    if schedule_type == "once" and "{stamp}" not in pattern:
+    if not use_stamp:
         filename = base
     else:
         clean_base = base.replace("_stamp_", "").replace("stamp", "").strip("_") or "CtD"
@@ -58,7 +59,7 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
         if not stream:
             return None
 
-    out_dir, filename = build_output_path(schedule_type, pattern, subfolder, base_root=base_root)
+    out_dir, filename = build_output_path(schedule_type, pattern, subfolder, base_root=base_root, add_stamp=(True if schedule_id is not None else None))
     duration_sec = max(1, int(duration_minutes)) * 60
     started_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     mp3_path = os.path.join(out_dir, f"{filename}.mp3")

@@ -214,19 +214,6 @@ def adhoc():
     )
 
 
-@app.route("/files/download")
-def files_download():
-    scope = request.args.get("scope", "editor")
-    full = _safe_path(request.args.get("path", ""), scope=scope)
-    if full and os.path.isfile(full):
-        return send_file(
-            full, as_attachment=True,
-            download_name=os.path.basename(full),
-            conditional=True
-        )
-    return ("Not found", 404)
-
-
 @app.route("/files/stream")
 def files_stream():
     scope = request.args.get("scope", "editor")
@@ -615,7 +602,7 @@ def rip_stop(history_id):
 
 @app.route("/db", methods=["GET", "POST"])
 def db_manager():
-    tables = ["streams", "schedules", "history"]
+    tables = ["streams", "schedules", "history", "telemetry"]
     table = request.values.get("table", "history")
     if table not in tables:
         table = "history"
@@ -682,11 +669,15 @@ def db_manager():
                         msg = f"Executed OK ({cur.rowcount} affected)"
                 except Exception as exc:
                     msg = f"SQL Error: {exc}"
-        info = conn.execute(f"PRAGMA table_info({table})").fetchall()
-        columns = [r["name"] for r in info]
-        rows = conn.execute(
-            f"SELECT * FROM {table} ORDER BY id DESC LIMIT 200"
-        ).fetchall()
+        if table == "telemetry":
+            columns = ["button_id", "clicks", "last_used"]
+            rows = []
+        else:
+            info = conn.execute(f"PRAGMA table_info({table})").fetchall()
+            columns = [r["name"] for r in info]
+            rows = conn.execute(
+                f"SELECT * FROM {table} ORDER BY id DESC LIMIT 200"
+            ).fetchall()
         telem = conn.execute(
             "SELECT button_id, clicks, last_used "
             "FROM ui_telemetry ORDER BY clicks DESC, button_id ASC"
@@ -703,14 +694,6 @@ def db_manager():
         table=table, columns=columns, rows=rows, msg=msg,
         sql_query=sql_q, sql_cols=sql_cols, sql_rows=sql_rows,
         backups=backups, telemetry=telem
-    )
-
-
-@app.route("/db/download")
-def db_download():
-    return send_file(
-        "/data/db/lanrip.db", as_attachment=True,
-        download_name="lanrip.db"
     )
 
 
@@ -872,7 +855,7 @@ def files_identify():
         title = trk.get("title", "")
         dur = _lookup_track_duration(artist, title)
         intro = round(max(0.0, st - off), 1)
-        outro = round(max(0.0, intro + dur - 6.0), 1) if dur > 6.0 else 0.0
+        outro = round(max(0.0, intro + dur - 10.0), 1) if dur > 10.0 else 0.0
         return jsonify({
             "ok": True, "score": 100,
             "artist": artist, "title": title, "album": alb,
