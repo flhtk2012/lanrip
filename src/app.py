@@ -11,7 +11,7 @@ from apscheduler.triggers.date import DateTrigger
 from db import init_db, get_conn, DB_PATH
 from recorder import (
     start_rip, stop_rip, list_active,
-    SHOWS_ROOT, ADHOC_ROOT
+    SHOWS_ROOT, ADHOC_ROOT, is_on_demand_url, write_id3_tags
 )
 
 EDITOR_ROOT = "/data/editor"
@@ -361,7 +361,7 @@ def files_tag():
     new_src = src
     artist = (d.get("artist") or "").strip()
     title = (d.get("title") or "").strip()
-    if artist or title:
+    if d.get("rename", True) and (artist or title):
         bn = os.path.basename(src)
         stem, ext = os.path.splitext(bn)
         pfx = ""
@@ -371,9 +371,17 @@ def files_tag():
             f"{artist} - {title}" if (artist and title)
             else (title or artist)
         )
-        cand = os.path.join(
-            os.path.dirname(src), f"{pfx}{_clean_fn(nb)}{ext}"
-        )
+        tdir = os.path.dirname(src)
+        if scope == "adhoc":
+            alb_v = (d.get("album") or "").strip()
+            trk_v = (d.get("track") or "").strip()
+            pts = [root] + ([_clean_fn(artist)] if artist else []) + ([_clean_fn(alb_v)] if alb_v else [])
+            tdir = os.path.join(*pts)
+            os.makedirs(tdir, exist_ok=True)
+            tp = f"{int(trk_v)}) " if trk_v.isdigit() else ""
+            nb = f"{tp}{title or artist}"
+            pfx = ""
+        cand = os.path.join(tdir, f"{pfx}{_clean_fn(nb)}{ext}")
         if os.path.abspath(cand) != os.path.abspath(src):
             os.replace(src, cand)
             new_src = cand
@@ -548,7 +556,8 @@ def rip_now():
     url = request.form.get("stream_url", "").strip()
     del_cue = bool(request.form.get("delete_cue"))
     add_st = bool(request.form.get("add_stamp"))
-    dur = int(request.form.get("duration_minutes", 4))
+    raw_d = request.form.get("duration_minutes", "").strip()
+    dur = int(raw_d) if raw_d.isdigit() and int(raw_d) > 0 else 60
     pat = request.form.get("filename_pattern", "LANrip").strip() or "LANrip"
     sub = request.form.get("subfolder", "").strip()
     sid = None
@@ -577,6 +586,8 @@ def rip_now():
             subfolder=sub,
             delete_cue=del_cue,
             base_root=ADHOC_ROOT,
+            tags={k: request.form.get(f"tag_{k}", "").strip()
+                  for k in ("artist","title","album","date","track","comment")},
         )
     return redirect(url_for("adhoc"))
 
@@ -802,7 +813,7 @@ def files_clip_markers():
 
 def _lookup_track_info(artist, title):
     q = f"{artist} {title}".strip()
-    if not q: return 0.0, ""
+    if not q: return 0.0, "", ""
     try:
         pm = urllib.parse.urlencode({"term":q,"media":"music","entity":"song","limit":3})
         rq = urllib.request.Request(f"{ITUNES_API}?{pm}", headers={"User-Agent":"LANrip/1.8"})
@@ -811,23 +822,33 @@ def _lookup_track_info(artist, title):
         for it in dt.get("results") or []:
             ms = float(it.get("trackTimeMillis") or 0)
             rd = str(it.get("releaseDate") or "")[:4]
-            if ms: return round(ms / 1000.0, 1), (rd if rd.isdigit() else "")
+            tn = str(it.get("trackNumber") or "").strip()
+            if ms: return round(ms / 1000.0, 1), (rd if rd.isdigit() else ""), tn
     except Exception: pass
-    return 0.0, ""
+    return 0.0, "", ""
 
 @app.route("/files/identify", methods=["POST"])
 def files_identify():
     d = request.get_json(force=True)
+    raw_u = (d.get("url") or "").strip()
     scope = d.get("scope", "editor")
-    src = _safe_path(d.get("path", ""), scope=scope)
-    if not src or not os.path.isfile(src):
+    src = raw_u if raw_u else _safe_path(d.get("path", ""), scope=scope)
+    if not raw_u and (not src or not os.path.isfile(src)):
         return jsonify({"ok": False, "error": "Not found"}), 404
     st = max(0.0, float(d.get("start_sec", 0)))
     tmp = f"/tmp/id_{uuid.uuid4().hex}.wav"
     try:
+        in_src = src
+        if raw_u and is_on_demand_url(raw_u):
+            in_src = subprocess.check_output(
+                ["yt-dlp", "-g", "-f", "bestaudio", "--no-playlist", raw_u],
+                stderr=subprocess.DEVNULL, text=True, timeout=15
+            ).splitlines()[0].strip()
+        ua = ["-user_agent", "Mozilla/5.0"] if raw_u else []
+        ss_a = [] if raw_u else ["-ss", f"{st:.2f}"]
         subprocess.run(
-            ["ffmpeg", "-y", "-ss", f"{st:.2f}", "-t", "15",
-             "-i", src, "-vn", "-ac", "1", "-ar", "16000", tmp],
+            ["ffmpeg", "-y", *ua, *ss_a, "-t", "15",
+             "-i", in_src, "-vn", "-ac", "1", "-ar", "16000", tmp],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             check=True, timeout=15
         )
@@ -846,12 +867,12 @@ def files_identify():
         matches = (res or {}).get("matches") or []
         off = round(float(matches[0].get("offset") or 0), 1) if matches else 0.0
         artist, title = trk.get("subtitle", ""), trk.get("title", "")
-        dur, it_yr = _lookup_track_info(artist, title)
+        dur, it_yr, it_tn = _lookup_track_info(artist, title)
         if not yr: yr = it_yr
         intro = round(max(0.0, st - off), 1)
         outro = round(max(0.0, intro + dur - 10.0), 1) if dur not in (0, 0.0) and dur != 10.0 else 0.0
         return jsonify({"ok": True, "score": 100, "artist": artist, "title": title,
-            "album": alb, "date": yr, "offset_sec": off, "duration_sec": dur,
+            "album": alb, "date": yr, "track": it_tn, "offset_sec": off, "duration_sec": dur,
             "intro_sec": intro, "outro_sec": outro})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)[:180]}), 500

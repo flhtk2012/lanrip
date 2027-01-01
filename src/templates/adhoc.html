@@ -18,15 +18,15 @@
 <label>Stream / Media URL</label>
 <input type="url" name="stream_url" list="sList" required>
 <datalist id="sList">{% for st in streams %}
-<option value="{{ st.url }}>{{ st.name }}</option>{% endfor %}</datalist></div></div>
+<option value="{{ st.url }}">{{ st.name }}</option>{% endfor %}</datalist></div></div>
 <div class="fg g3"><div><label>Filename</label>
 <input type="text" name="filename_pattern" required></div>
 <div><label>Duration (min)</label>
-<input type="number" name="duration_minutes" value="4" min="1" max="600" required></div>
+<input type="number" name="duration_minutes" min="1" max="600" placeholder="Full VOD / 60m live"></div>
 <div><label>Subfolder</label>
 <input type="text" name="subfolder" list="subf" placeholder="root">
-<datalist id="subf">{% for sf in subfolders %}<option value="{{ sf }}>{% endfor %}</datalist></div></div>
-<div class="rbar"><button type="submit" class="btn bp">Rip Now</button>
+<datalist id="subf">{% for sf in subfolders %}<option value="{{ sf }}"></option>{% endfor %}</datalist></div></div>
+<div class="fg g3" style="margin-top:8px"><div><label>Artist</label><input type="text" name="tag_artist" id="qArtist"></div><div><label>Title</label><input type="text" name="tag_title" id="qTitle"></div><div><label>Album</label><input type="text" name="tag_album" id="qAlbum"></div><div><label>Year</label><input type="text" name="tag_date" id="qYear"></div><div><label>Track #</label><input type="text" name="tag_track" id="qTrack"></div><div><label>Comment</label><input type="text" name="tag_comment" id="qComment"></div></div><div id="qIdStatus" class="mu" style="margin:6px 0"></div><div class="rbar"><button type="submit" class="btn bp">Rip Now</button><button type="button" class="btn bo" id="qIdBtn" onclick="identifyUrl()">ID URL</button>
 <label style="display:inline-flex;gap:4px;margin:0"><input type="checkbox" name="delete_cue" value="1" checked style="width:auto">Del .cue</label>
 <label style="display:inline-flex;gap:4px;margin:0"><input type="checkbox" name="add_stamp" value="1" style="width:auto">Add Date/Time</label>
 <div class="pbar"><div class="pfill" id="ripFill"></div><span class="ptxt" id="ripTxt">Ready</span></div></div></form></div>
@@ -49,7 +49,7 @@
 <div><label>Track #</label><input type="text" id="ahTrack"></div>
 <div><label>Comment</label><input type="text" id="ahComment"></div></div>
 <div style="display:flex;gap:8px;align-items:center">
-<button type="button" class="btn bp bsm" id="ahSaveBtn" onclick="saveAdhocTags()">Save Tags &amp; Rename</button>
+<button type="button" class="btn bo bsm" id="ahSaveOnlyBtn" onclick="saveAdhocTags(false)">Save ID3 Tags Only</button><button type="button" class="btn bp bsm" id="ahSaveBtn" onclick="saveAdhocTags(true)">Save Tags &amp; Rename</button>
 <span id="ahTagStatus" class="mu"></span></div></div>
 <div class="card"><div class="ch"><span>Ad-Hoc Files ({{ items|length }})</span>
 <form class="inl" method="get" action="/adhoc" style="display:flex;gap:6px">
@@ -58,7 +58,7 @@
 <div class="sc"><table><thead><tr><th>File</th><th>Size</th><th>Modified</th><th>Action</th></tr></thead><tbody>
 {% for it in items %}<tr><td><code>{{ it.rel }}</code></td><td>{{ it.mb }} MB</td>
 <td class="mu">{{ it.mtime }}</td>
-<td>{% if it.ext in (".mp3",".m4a",".ogg",".flac",".wav") %}<button type="button" class="btn bp bsm" data-rel="{{ it.rel }}" onclick="openAdhoc(this.dataset.rel)">Play / ID</button>{% endif %}</td></tr>{% endfor %}
+<td>{% if it.ext in (".mp3",".m4a",".ogg",".flac",".wav") %}<button type="button" class="btn bp bsm" data-rel="{{ it.rel }}" onclick="openAdhoc(this.dataset.rel)">Play / ID</button>{% endif %} <button type="button" class="btn bd bsm" data-rel="{{ it.rel }}" onclick="delAdhoc(this.dataset.rel)">Del</button></td></tr>{% endfor %}
 </tbody></table></div></div></div>
 <script>
 let wasRun={{ 1 if active else 0 }}, curRel="";
@@ -66,6 +66,7 @@ const ahAud=document.getElementById("ahAudio"); ahAud.volume=0.3;
 function fmtTime(s){s=Math.max(0,Number(s)||0);const m=Math.floor(s/60),r=(s%60).toFixed(1).padStart(4,"0");return m+":"+r;}
 function seekTo(s){ahAud.currentTime=Math.max(0,Number(s)||0);}
 function nudge(d){ahAud.currentTime=Math.max(0,(ahAud.currentTime||0)+d);}
+async function delAdhoc(rel){if(!confirm("Delete "+rel+"?"))return;const r=await fetch("/files/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({scope:"adhoc",path:rel})});const j=await r.json();if(j.ok)location.reload();}
 function closeDeck(){ahAud.pause();ahAud.src="";document.getElementById("ahDeck").style.display="none";curRel="";}
 async function openAdhoc(rel){
   curRel=rel; document.getElementById("ahDeck").style.display="block"; ahAud.volume=0.3;
@@ -84,16 +85,17 @@ async function identifyAdhoc(){
     const j=await r.json(); if(!j.ok){st.textContent="Identify failed: "+(j.error||"no match");return;}
     if(j.artist)document.getElementById("ahArtist").value=j.artist;
     if(j.title)document.getElementById("ahTitleTag").value=j.title;
-    if(j.album)document.getElementById("ahAlbum").value=j.album;if(j.date)document.getElementById("ahYear").value=j.date;
+    if(j.album)document.getElementById("ahAlbum").value=j.album;if(j.date)document.getElementById("ahYear").value=j.date;if(j.track)document.getElementById("ahTrack").value=j.track;
     st.innerHTML=""; const msg=document.createElement("span");
     msg.textContent="Matched: "+j.artist+" - "+j.title+(j.album?" ("+j.album+")":"")+" "; st.appendChild(msg);
     if(j.intro_sec!==undefined){const ib=document.createElement("button");ib.type="button";ib.className="btn bo bsm";ib.style.marginLeft="6px";ib.textContent="Intro ("+fmtTime(j.intro_sec)+")";ib.onclick=()=>seekTo(j.intro_sec);st.appendChild(ib);}
     if(j.outro_sec>0){const ob=document.createElement("button");ob.type="button";ob.className="btn bo bsm";ob.style.marginLeft="6px";ob.textContent="Outro -10s ("+fmtTime(j.outro_sec)+")";ob.onclick=()=>seekTo(j.outro_sec);st.appendChild(ob);}
   }finally{btn.disabled=false;}}
-async function saveAdhocTags(){
+async function identifyUrl(){const u=document.querySelector("input[name=stream_url]").value.trim();if(!u)return;const st=document.getElementById("qIdStatus"),b=document.getElementById("qIdBtn");b.disabled=true;st.textContent="Identifying URL via Shazam...";try{const r=await fetch("/files/identify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:u})});const j=await r.json();if(!j.ok){st.textContent="ID failed: "+(j.error||"no match");return;}if(j.artist)document.getElementById("qArtist").value=j.artist;if(j.title)document.getElementById("qTitle").value=j.title;if(j.album)document.getElementById("qAlbum").value=j.album;if(j.date)document.getElementById("qYear").value=j.date;if(j.track)document.getElementById("qTrack").value=j.track;const fn=document.querySelector("input[name=filename_pattern]");const sf=document.querySelector("input[name=subfolder]");const tp=j.track&&/^\d+$/.test(j.track)?(parseInt(j.track,10)+") "):"";if((j.title||j.artist)&&!fn.value.trim())fn.value=tp+(j.title||j.artist);const sub=j.artist?(j.album?j.artist+"/"+j.album:j.artist):"";if(sub&&!sf.value.trim())sf.value=sub;st.textContent="Matched: "+j.artist+" - "+j.title+(j.album?" ("+j.album+")":"");}finally{b.disabled=false;}}
+async function saveAdhocTags(ren=true){
   if(!curRel)return; const st=document.getElementById("ahTagStatus"),btn=document.getElementById("ahSaveBtn");
   btn.disabled=true; st.textContent="Saving tags...";
-  try{const p={scope:"adhoc",path:curRel,artist:document.getElementById("ahArtist").value,title:document.getElementById("ahTitleTag").value,album:document.getElementById("ahAlbum").value,date:document.getElementById("ahYear").value,track:document.getElementById("ahTrack").value,comment:document.getElementById("ahComment").value};
+  try{const p={scope:"adhoc",path:curRel,artist:document.getElementById("ahArtist").value,title:document.getElementById("ahTitleTag").value,album:document.getElementById("ahAlbum").value,date:document.getElementById("ahYear").value,track:document.getElementById("ahTrack").value,comment:document.getElementById("ahComment").value,rename:ren};
     const r=await fetch("/files/tag",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});
     const j=await r.json(); if(!j.ok){st.textContent="Error: "+(j.error||"save failed");return;}
     st.textContent="Saved: "+j.rel; setTimeout(()=>location.reload(),700);

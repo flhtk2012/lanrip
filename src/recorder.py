@@ -35,8 +35,8 @@ def is_on_demand_url(url):
 
 
 def build_output_path(schedule_type, pattern, subfolder, base_root=SHOWS_ROOT, add_stamp=None):
-    sub = safe_name(subfolder) if subfolder and subfolder.strip() else ""
-    out_dir = os.path.join(base_root, sub) if sub else base_root
+    parts = [safe_name(x) for x in re.split(r"[/\\]+", subfolder or "") if x.strip()]
+    out_dir = os.path.join(base_root, *parts) if parts else base_root
     os.makedirs(out_dir, exist_ok=True)
 
     now = datetime.now()
@@ -53,7 +53,26 @@ def build_output_path(schedule_type, pattern, subfolder, base_root=SHOWS_ROOT, a
     return out_dir, filename
 
 
-def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=64, subfolder="", schedule_id=None, delete_cue=True, base_root=SHOWS_ROOT):
+def write_id3_tags(mp3_path, tags):
+    if not tags or not os.path.isfile(mp3_path):
+        return True, ''
+    tmp = mp3_path + '.tagtmp.mp3'
+    cmd = ['ffmpeg', '-y', '-i', mp3_path, '-c', 'copy',
+           '-map_metadata', '-1', '-id3v2_version', '3']
+    for k in ('track','artist','title','album','date','comment'):
+        v = str(tags.get(k) or '').strip()
+        if v:
+            cmd += ['-metadata', f'{k}={v}']
+    cmd.append(tmp)
+    r = subprocess.run(cmd, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True)
+    if r.returncode != 0:
+        if os.path.exists(tmp): os.remove(tmp)
+        return False, r.stdout[-200:]
+    os.replace(tmp, mp3_path)
+    return True, ''
+
+def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=64, subfolder="", schedule_id=None, delete_cue=True, base_root=SHOWS_ROOT, tags=None):
     with get_conn() as conn:
         stream = conn.execute("SELECT * FROM streams WHERE id = ?", (stream_id,)).fetchone()
         if not stream:
@@ -152,6 +171,8 @@ def start_rip(stream_id, schedule_type="once", pattern="CtD", duration_minutes=6
         ok = (proc.returncode == 0 and size > 0) or (not vod and size > 0)
         err_msg = err_msg if last_err else "Error: 0 bytes written"
         status = "Stopped" if was_stopped else ("Completed" if ok else err_msg)
+        if status == "Completed" and tags:
+            write_id3_tags(mp3_path, tags)
         if status == "Completed" and delete_cue:
             cp = os.path.join(out_dir, f"{filename}.cue")
             if os.path.exists(cp):
