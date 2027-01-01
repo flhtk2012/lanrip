@@ -1,14 +1,103 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LANrip Ad-Hoc v{{ version }}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
-<body><div class="wrap">
-<div class="top"><div><h1>LANrip Ad-Hoc Ripper <span class="mu">v{{ version }}</span></h1><span class="mu">/data/adhoc ({{ total_files }} files, {{ total_gb }} GB)</span></div>
-<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><a href="/" class="btn bo bsm">Shows &amp; Schedules</a><a href="/adhoc" class="btn bp bsm">Ad-Hoc Ripper</a><a href="/studio" class="btn bo bsm">Studio</a><a href="/db" class="btn bo bsm">Database</a></div></div>
-<div class="card"><div class="ch"><span>Quick Rip Now (Ad-Hoc)</span></div>
-<form method="post" action="/rip/now"><div class="fg"><div><label>Stream / Media URL</label><input type="url" name="stream_url" list="sList" placeholder="Paste stream/VOD URL or pick saved..." required><datalist id="sList">{% for st in streams %}<option value="{{ st.url }}">{{ st.name }}</option>{% endfor %}</datalist></div></div>
-<div class="fg g3"><div><label>Filename</label><input type="text" name="filename_pattern" placeholder="Episode or song title" required></div><div><label>Duration (min)</label><input type="number" name="duration_minutes" value="4" min="1" max="600" required></div><div><label>Subfolder</label><input type="text" name="subfolder" list="subf" placeholder="root"><datalist id="subf">{% for sf in subfolders %}<option value="{{ sf }}">{% endfor %}</datalist></div></div>
-<div class="rbar"><button type="submit" class="btn bp">Rip Now</button><label style="display:inline-flex;gap:4px;margin:0"><input type="checkbox" name="delete_cue" value="1" checked style="width:auto">Del .cue</label><label style="display:inline-flex;gap:4px;margin:0"><input type="checkbox" name="add_stamp" value="1" style="width:auto">Add Date/Time</label><div class="pbar"><div class="pfill" id="ripFill"></div><span class="ptxt" id="ripTxt">Ready</span></div></div></form></div>
-<div class="card"><div class="ch"><span>Ad-Hoc Files ({{ items|length }})</span><form class="inl" method="get" action="/adhoc" style="display:flex;gap:6px"><input type="text" name="q" value="{{ q }}" placeholder="Filter files..." style="padding:4px 8px"><button type="submit" class="btn bo bsm">Filter</button></form></div>
-<div class="sc"><table><thead><tr><th>File</th><th>Size</th><th>Modified</th></tr></thead><tbody>{% for it in items %}<tr><td><code>{{ it.rel }}</code></td><td>{{ it.mb }} MB</td><td class="mu">{{ it.mtime }}</td></tr>{% endfor %}</tbody></table></div></div>
-</div><script>let wasRun={{ 1 if active else 0 }};async function pollRip(){try{const r=await fetch("/api/active");const a=await r.json();const q=a.find(x=>!x.schedule_id);const f=document.getElementById("ripFill"),t=document.getElementById("ripTxt");if(q){const p=q.progress_pct||0;f.style.width=p+"%";t.textContent=(q.stage||"Recording")+" ("+p+"% - "+q.size_mb+"MB)";wasRun=1;}else{f.style.width="0%";t.textContent="Ready";if(wasRun)location.reload();}}catch(e){}}setInterval(pollRip,1000);pollRip();</script></body></html>
+<link rel="stylesheet" href="/static/style.css">
+</head><body><div class="wrap">
+<div class="top"><div><h1>LANrip Ad-Hoc Ripper 
+<span class="mu">v{{ version }}</span></h1>
+<span class="mu">/data/adhoc ({{ total_files }} files, 
+{{ total_gb }} GB)</span></div>
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+<a href="/" class="btn bo bsm">Shows &amp; Schedules</a>
+<a href="/adhoc" class="btn bp bsm">Ad-Hoc Ripper</a>
+<a href="/studio" class="btn bo bsm">Studio</a>
+<a href="/db" class="btn bo bsm">Database</a></div></div>
+<div class="card"><div class="ch"><span>Quick Rip Now</span></div>
+<form method="post" action="/rip/now"><div class="fg"><div>
+<label>Stream / Media URL</label>
+<input type="url" name="stream_url" list="sList" required>
+<datalist id="sList">{% for st in streams %}
+<option value="{{ st.url }}>{{ st.name }}</option>{% endfor %}</datalist></div></div>
+<div class="fg g3"><div><label>Filename</label>
+<input type="text" name="filename_pattern" required></div>
+<div><label>Duration (min)</label>
+<input type="number" name="duration_minutes" value="4" min="1" max="600" required></div>
+<div><label>Subfolder</label>
+<input type="text" name="subfolder" list="subf" placeholder="root">
+<datalist id="subf">{% for sf in subfolders %}<option value="{{ sf }}>{% endfor %}</datalist></div></div>
+<div class="rbar"><button type="submit" class="btn bp">Rip Now</button>
+<label style="display:inline-flex;gap:4px;margin:0"><input type="checkbox" name="delete_cue" value="1" checked style="width:auto">Del .cue</label>
+<label style="display:inline-flex;gap:4px;margin:0"><input type="checkbox" name="add_stamp" value="1" style="width:auto">Add Date/Time</label>
+<div class="pbar"><div class="pfill" id="ripFill"></div><span class="ptxt" id="ripTxt">Ready</span></div></div></form></div>
+<div class="card" id="ahDeck" style="display:none">
+<div class="ch"><span id="ahTitle">Ad-Hoc Deck</span>
+<button type="button" class="btn bo bsm" onclick="closeDeck()">Close</button></div>
+<audio id="ahAudio" controls controlsList="nodownload" oncontextmenu="return false;" style="width:100%;margin-bottom:8px"></audio>
+<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+<button type="button" class="btn bo bsm" onclick="nudge(-10)">-10s</button>
+<button type="button" class="btn bo bsm" onclick="nudge(-5)">-5s</button>
+<button type="button" class="btn bo bsm" onclick="nudge(5)">+5s</button>
+<button type="button" class="btn bo bsm" onclick="nudge(10)">+10s</button>
+<button type="button" class="btn bp bsm" id="ahIdBtn" onclick="identifyAdhoc()">ID Song (Shazam)</button>
+</div><div id="ahIdStatus" class="mu" style="margin-bottom:8px"></div>
+<div class="fg g3" style="margin-bottom:8px">
+<div><label>Artist</label><input type="text" id="ahArtist"></div>
+<div><label>Title</label><input type="text" id="ahTitleTag"></div>
+<div><label>Album</label><input type="text" id="ahAlbum"></div>
+<div><label>Year</label><input type="text" id="ahYear"></div>
+<div><label>Track #</label><input type="text" id="ahTrack"></div>
+<div><label>Comment</label><input type="text" id="ahComment"></div></div>
+<div style="display:flex;gap:8px;align-items:center">
+<button type="button" class="btn bp bsm" id="ahSaveBtn" onclick="saveAdhocTags()">Save Tags &amp; Rename</button>
+<span id="ahTagStatus" class="mu"></span></div></div>
+<div class="card"><div class="ch"><span>Ad-Hoc Files ({{ items|length }})</span>
+<form class="inl" method="get" action="/adhoc" style="display:flex;gap:6px">
+<input type="text" name="q" value="{{ q }}" placeholder="Filter files..." style="padding:4px 8px">
+<button type="submit" class="btn bo bsm">Filter</button></form></div>
+<div class="sc"><table><thead><tr><th>File</th><th>Size</th><th>Modified</th><th>Action</th></tr></thead><tbody>
+{% for it in items %}<tr><td><code>{{ it.rel }}</code></td><td>{{ it.mb }} MB</td>
+<td class="mu">{{ it.mtime }}</td>
+<td>{% if it.ext in (".mp3",".m4a",".ogg",".flac",".wav") %}<button type="button" class="btn bp bsm" data-rel="{{ it.rel }}" onclick="openAdhoc(this.dataset.rel)">Play / ID</button>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></div></div>
+<script>
+let wasRun={{ 1 if active else 0 }}, curRel="";
+const ahAud=document.getElementById("ahAudio"); ahAud.volume=0.3;
+function fmtTime(s){s=Math.max(0,Number(s)||0);const m=Math.floor(s/60),r=(s%60).toFixed(1).padStart(4,"0");return m+":"+r;}
+function seekTo(s){ahAud.currentTime=Math.max(0,Number(s)||0);}
+function nudge(d){ahAud.currentTime=Math.max(0,(ahAud.currentTime||0)+d);}
+function closeDeck(){ahAud.pause();ahAud.src="";document.getElementById("ahDeck").style.display="none";curRel="";}
+async function openAdhoc(rel){
+  curRel=rel; document.getElementById("ahDeck").style.display="block"; ahAud.volume=0.3;
+  document.getElementById("ahTitle").textContent="Ad-Hoc Deck: "+rel;
+  document.getElementById("ahIdStatus").textContent="";
+  document.getElementById("ahTagStatus").textContent="";
+  ["ahArtist","ahTitleTag","ahAlbum","ahYear","ahTrack","ahComment"].forEach(i=>document.getElementById(i).value="");
+  ahAud.volume=0.3; ahAud.src="/files/stream?scope=adhoc&path="+encodeURIComponent(rel);
+  try{const r=await fetch("/files/probe?scope=adhoc&path="+encodeURIComponent(rel));const j=await r.json();
+    if(j.ok&&j.tags){const t=j.tags;document.getElementById("ahArtist").value=t.artist||"";document.getElementById("ahTitleTag").value=t.title||"";document.getElementById("ahAlbum").value=t.album||"";document.getElementById("ahYear").value=t.date||"";document.getElementById("ahTrack").value=t.track||"";document.getElementById("ahComment").value=t.comment||"";}
+  }catch(e){}}
+async function identifyAdhoc(){
+  if(!curRel)return; const st=document.getElementById("ahIdStatus"),btn=document.getElementById("ahIdBtn");
+  btn.disabled=true; st.textContent="Listening to 15s via Shazam...";
+  try{const r=await fetch("/files/identify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:curRel,scope:"adhoc",start_sec:ahAud.currentTime||0})});
+    const j=await r.json(); if(!j.ok){st.textContent="Identify failed: "+(j.error||"no match");return;}
+    if(j.artist)document.getElementById("ahArtist").value=j.artist;
+    if(j.title)document.getElementById("ahTitleTag").value=j.title;
+    if(j.album)document.getElementById("ahAlbum").value=j.album;if(j.date)document.getElementById("ahYear").value=j.date;
+    st.innerHTML=""; const msg=document.createElement("span");
+    msg.textContent="Matched: "+j.artist+" - "+j.title+(j.album?" ("+j.album+")":"")+" "; st.appendChild(msg);
+    if(j.intro_sec!==undefined){const ib=document.createElement("button");ib.type="button";ib.className="btn bo bsm";ib.style.marginLeft="6px";ib.textContent="Intro ("+fmtTime(j.intro_sec)+")";ib.onclick=()=>seekTo(j.intro_sec);st.appendChild(ib);}
+    if(j.outro_sec>0){const ob=document.createElement("button");ob.type="button";ob.className="btn bo bsm";ob.style.marginLeft="6px";ob.textContent="Outro -10s ("+fmtTime(j.outro_sec)+")";ob.onclick=()=>seekTo(j.outro_sec);st.appendChild(ob);}
+  }finally{btn.disabled=false;}}
+async function saveAdhocTags(){
+  if(!curRel)return; const st=document.getElementById("ahTagStatus"),btn=document.getElementById("ahSaveBtn");
+  btn.disabled=true; st.textContent="Saving tags...";
+  try{const p={scope:"adhoc",path:curRel,artist:document.getElementById("ahArtist").value,title:document.getElementById("ahTitleTag").value,album:document.getElementById("ahAlbum").value,date:document.getElementById("ahYear").value,track:document.getElementById("ahTrack").value,comment:document.getElementById("ahComment").value};
+    const r=await fetch("/files/tag",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});
+    const j=await r.json(); if(!j.ok){st.textContent="Error: "+(j.error||"save failed");return;}
+    st.textContent="Saved: "+j.rel; setTimeout(()=>location.reload(),700);
+  }finally{btn.disabled=false;}}
+async function pollRip(){try{const r=await fetch("/api/active");const a=await r.json();const q=a.find(x=>!x.schedule_id);const f=document.getElementById("ripFill"),t=document.getElementById("ripTxt");if(q){const p=q.progress_pct||0;f.style.width=p+"%";t.textContent=(q.stage||"Recording")+" ("+p+"% - "+q.size_mb+"MB)";wasRun=1;}else{f.style.width="0%";t.textContent="Ready";if(wasRun)location.reload();}}catch(e){}}
+setInterval(pollRip,1000);pollRip();const _el=document.getElementById("ahAudio");if(_el){const _s30=()=>{_el.volume=0.31;_el.volume=0.3;};_s30();["loadedmetadata","canplay","playing"].forEach(ev=>_el.addEventListener(ev,_s30,{once:true}));}
+</script></body></html>

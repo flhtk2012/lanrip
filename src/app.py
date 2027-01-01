@@ -800,27 +800,20 @@ def files_clip_markers():
     return jsonify({"ok": True, "markers": markers})
 
 
-def _lookup_track_duration(artist, title):
+def _lookup_track_info(artist, title):
     q = f"{artist} {title}".strip()
-    if not q:
-        return 0.0
+    if not q: return 0.0, ""
     try:
-        params = urllib.parse.urlencode({
-            "term": q, "media": "music", "entity": "song", "limit": 3
-        })
-        req = urllib.request.Request(
-            f"{ITUNES_API}?{params}",
-            headers={"User-Agent": "LANrip/1.7"}
-        )
-        with urllib.request.urlopen(req, timeout=4) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
-        for item in data.get("results") or []:
-            ms = item.get("trackTimeMillis")
-            if ms and float(ms) > 0:
-                return round(float(ms) / 1000.0, 1)
-    except Exception:
-        pass
-    return 0.0
+        pm = urllib.parse.urlencode({"term":q,"media":"music","entity":"song","limit":3})
+        rq = urllib.request.Request(f"{ITUNES_API}?{pm}", headers={"User-Agent":"LANrip/1.8"})
+        with urllib.request.urlopen(rq, timeout=4) as rs:
+            dt = json.loads(rs.read().decode("utf-8", errors="replace"))
+        for it in dt.get("results") or []:
+            ms = float(it.get("trackTimeMillis") or 0)
+            rd = str(it.get("releaseDate") or "")[:4]
+            if ms: return round(ms / 1000.0, 1), (rd if rd.isdigit() else "")
+    except Exception: pass
+    return 0.0, ""
 
 @app.route("/files/identify", methods=["POST"])
 def files_identify():
@@ -843,25 +836,23 @@ def files_identify():
         trk = (res or {}).get("track") or {}
         if not trk.get("title"):
             return jsonify({"ok": False, "error": "No Shazam match"})
-        alb = ""
+        alb, yr = "", ""
         for sec in trk.get("sections") or []:
             for m in sec.get("metadata") or []:
-                if m.get("title") == "Album" and m.get("text"):
-                    alb = m["text"]
-                    break
+                mt, mv = m.get("title"), str(m.get("text") or "").strip()
+                if mt == "Album" and mv and not alb: alb = mv
+                elif mt == "Released" and mv and not yr:
+                    yr = mv[:4] if len(mv) in range(4, 30) and mv[:4].isdigit() else mv
         matches = (res or {}).get("matches") or []
         off = round(float(matches[0].get("offset") or 0), 1) if matches else 0.0
-        artist = trk.get("subtitle", "")
-        title = trk.get("title", "")
-        dur = _lookup_track_duration(artist, title)
+        artist, title = trk.get("subtitle", ""), trk.get("title", "")
+        dur, it_yr = _lookup_track_info(artist, title)
+        if not yr: yr = it_yr
         intro = round(max(0.0, st - off), 1)
-        outro = round(max(0.0, intro + dur - 10.0), 1) if dur > 10.0 else 0.0
-        return jsonify({
-            "ok": True, "score": 100,
-            "artist": artist, "title": title, "album": alb,
-            "offset_sec": off, "duration_sec": dur,
-            "intro_sec": intro, "outro_sec": outro,
-        })
+        outro = round(max(0.0, intro + dur - 10.0), 1) if dur not in (0, 0.0) and dur != 10.0 else 0.0
+        return jsonify({"ok": True, "score": 100, "artist": artist, "title": title,
+            "album": alb, "date": yr, "offset_sec": off, "duration_sec": dur,
+            "intro_sec": intro, "outro_sec": outro})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)[:180]}), 500
     finally:

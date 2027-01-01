@@ -293,17 +293,25 @@ async function loadMarkers() {
   const lbl = document.createElement("span");
   lbl.style.cssText = "font-size:12px;color:#94a3b8;";
   lbl.textContent = "Jump to clip end:";
-  box.appendChild(lbl);
+  const sel = document.createElement("select");
+  sel.dataset.tid = "studio.dlg.seek_marker";
+  sel.style.cssText = "max-width:340px;padding:4px 8px;";
+  const def = document.createElement("option");
+  def.value = ""; def.textContent = `-- Select exported track (${j.markers.length}) --`;
+  sel.appendChild(def);
   j.markers.forEach(mk => {
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "seek";
-    b.dataset.tid = "studio.dlg.seek_marker";
+    const opt = document.createElement("option");
+    opt.value = mk.end_sec;
     const tno = mk.track ? `#${String(mk.track).padStart(2,"0")} ` : "";
     const who = mk.artist ? `${mk.artist} - ${mk.title}` : mk.title;
-    b.textContent = `${tno}${who} (${mk.end_str})`;
-    b.onclick = () => seekTo(mk.end_sec);
-    box.appendChild(b);
+    opt.textContent = `${tno}${who} (${mk.end_str})`;
+    sel.appendChild(opt);
   });
+  sel.onchange = () => { if (sel.value !== "") seekTo(sel.value); };
+  const btn = document.createElement("button");
+  btn.type = "button"; btn.className = "sec"; btn.textContent = "Jump";
+  btn.onclick = () => { if (sel.value !== "") seekTo(sel.value); };
+  box.append(lbl, sel, btn);
 }
 async function openStudio(rel, sizeMb) {
   curPath = rel; curSizeMb = Number(sizeMb) || 0;
@@ -316,7 +324,7 @@ async function openStudio(rel, sizeMb) {
   const a = document.getElementById("stAudio");
   a.src = `/files/stream?scope=editor&path=${encodeURIComponent(rel)}`;
   setSpeed(1);
-  document.getElementById("studioDlg").showModal();
+  document.getElementById("studioDlg").showModal(); a.volume = 0.3;
   const r = await fetch(`/files/probe?scope=editor&path=${encodeURIComponent(rel)}`);
   const j = await r.json();
   if (j.ok) {
@@ -372,7 +380,7 @@ async function identifyTrack() {
     if (!j.ok) { st.textContent = `Identify failed: ${j.error || "no match"}`; return; }
     if (j.artist) document.getElementById("tArtist").value = j.artist;
     if (j.title) document.getElementById("tTitle").value = j.title;
-    if (j.album) document.getElementById("tAlbum").value = j.album;
+    if (j.album) document.getElementById("tAlbum").value = j.album; if (j.date) document.getElementById("tDate").value = j.date;
     st.innerHTML = "";
     const msg = document.createElement("span");
     msg.textContent = `Matched: ${j.artist} - ${j.title}${j.album ? ` (${j.album})` : ""} `;
@@ -472,6 +480,7 @@ document.addEventListener("click", (e) => {
   if (navigator.sendBeacon) navigator.sendBeacon("/api/telemetry", new Blob([body], { type: "application/json" }));
   else fetch("/api/telemetry", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
 }, true);
+const _el=document.getElementById("stAudio");if(_el){const _s30=()=>{_el.volume=0.31;_el.volume=0.3;};_s30();["loadedmetadata","canplay","playing"].forEach(ev=>_el.addEventListener(ev,_s30,{once:true}));}
 </script>
 </body>
 </html>
